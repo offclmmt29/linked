@@ -127,7 +127,7 @@
             <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="5"/>
             <Border x:Name="Under" BorderBrush="#8A8A8A" BorderThickness="0,0,0,1" CornerRadius="5"/>
             <TextBlock x:Name="Hint" Text="{TemplateBinding l:Ui.Hint}" Foreground="#858585" Margin="11,6,8,6" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" IsHitTestVisible="False" Visibility="Collapsed"/>
-            <ScrollViewer x:Name="PART_ContentHost" Padding="0" Margin="{TemplateBinding Padding}" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False"/>
+            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False"/>
           </Grid>
           <ControlTemplate.Triggers>
             <Trigger Property="Text" Value=""><Setter TargetName="Hint" Property="Visibility" Value="Visible"/></Trigger>

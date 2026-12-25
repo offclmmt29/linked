@@ -44,6 +44,26 @@ public sealed record SideItem(string Kind, string Name, int Count, string State)
     public string MenuLabel => "Options for " + Label;
 }
 
+/// <summary>Changes only the rows that differ, so keyboard focus stays put and screen readers see the new rows.</summary>
+public sealed class SideList : ItemsControl
+{
+    private readonly System.Collections.ObjectModel.ObservableCollection<SideItem> _rows = [];
+    public SideList() => ItemsSource = _rows;
+
+    public void Update(List<SideItem> rows)
+    {
+        while (_rows.Count > rows.Count) _rows.RemoveAt(_rows.Count - 1);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            if (i == _rows.Count) _rows.Add(rows[i]);
+            else if (_rows[i] != rows[i]) _rows[i] = rows[i];
+        }
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, () => System.Windows.Automation.Peers.UIElementAutomationPeer.FromElement(this)?.ResetChildrenCache());
+    }
+
+    protected override System.Windows.Automation.Peers.AutomationPeer OnCreateAutomationPeer() => new System.Windows.Automation.Peers.FrameworkElementAutomationPeer(this);
+}
+
 public sealed class SearchWidth : IValueConverter
 {
     public static readonly SearchWidth It = new();
@@ -85,8 +105,8 @@ public partial class MainWindow : Window
         if (_tag is not null && !tags.Any(t => t.Tag == _tag)) _tag = null;
         var onList = ListPage.IsVisible || !IsLoaded;
         var perFolder = Lib.State.Bookmarks.Values.CountBy(b => b.Folder).ToDictionary();
-        FolderList.ItemsSource = Lib.Folders.Select(f => new SideItem("folder", f, perFolder.GetValueOrDefault(f), onList && f == _folder ? "on" : "")).ToList();
-        TagList.ItemsSource = tags.Select(t => new SideItem("tag", t.Tag, t.Count, onList && t.Tag == _tag ? "on" : "")).ToList();
+        FolderList.Update(Lib.Folders.Select(f => new SideItem("folder", f, perFolder.GetValueOrDefault(f), onList && f == _folder ? "on" : "")).ToList());
+        TagList.Update(tags.Select(t => new SideItem("tag", t.Tag, t.Count, onList && t.Tag == _tag ? "on" : "")).ToList());
         NoTags.Show(tags.Count == 0);
         AllCount.Text = Lib.Count.ToString("N0");
         NavAll.Tag = onList && _folder is null && _tag is null ? "on" : "";

@@ -37,14 +37,14 @@
           <DockPanel><l:Icon Kind="bookmark" Margin="0,0,10,0"/><TextBlock x:Name="AllCount" DockPanel.Dock="Right" FontSize="12" Foreground="{StaticResource Mute}" VerticalAlignment="Center" Margin="6,0,4,0"/><TextBlock Text="All bookmarks"/></DockPanel>
         </Button>
         <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
-          <StackPanel>
+          <StackPanel Margin="0,0,4,0">
             <DockPanel Margin="10,8,4,2">
               <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Width="26" Height="24" Click="NewFolder_Click" ToolTip="New folder" AutomationProperties.Name="New folder"><l:Icon Kind="plus"/></Button>
               <TextBlock Text="FOLDERS" FontSize="11" Foreground="{StaticResource Mute}" VerticalAlignment="Center"/>
             </DockPanel>
-            <ItemsControl x:Name="FolderList" ItemTemplate="{StaticResource SideRow}" Focusable="False"/>
+            <l:SideList x:Name="FolderList" AutomationProperties.Name="Folders" ItemTemplate="{StaticResource SideRow}" Focusable="False"/>
             <TextBlock Text="TAGS" FontSize="11" Foreground="{StaticResource Mute}" Margin="10,12,0,5"/>
-            <ItemsControl x:Name="TagList" ItemTemplate="{StaticResource SideRow}" Focusable="False"/>
+            <l:SideList x:Name="TagList" AutomationProperties.Name="Tags" ItemTemplate="{StaticResource SideRow}" Focusable="False"/>
             <TextBlock x:Name="NoTags" Text="No tags yet" Foreground="{StaticResource Mute}" Margin="10,2"/>
           </StackPanel>
         </ScrollViewer>
