@@ -39,11 +39,12 @@ jobs:
           & $iscc /Qp "/DVersion=${{ steps.v.outputs.version }}" installer\linked.iss
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
       - name: Try the installer
+        timeout-minutes: 5
         shell: pwsh
         run: |
           $env:LINKED_DATA = "$env:RUNNER_TEMP\installed-data"
           $setup = Get-ChildItem dist\*-Setup.exe
-          $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES" -PassThru -Wait
+          $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES" -PassThru; $p.Handle | Out-Null; if (-not $p.WaitForExit(120000)) { throw "Setup did not finish" }
           if ($p.ExitCode) { throw "Installer failed: $($p.ExitCode)" }
           $exe = "$env:LOCALAPPDATA\Programs\Linked\Linked.exe"
           $app = Start-Process $exe -PassThru
@@ -51,14 +52,14 @@ jobs:
           $app.Refresh()
           if ($app.HasExited -or $app.MainWindowTitle -notlike "Linked v*") { throw "The installed app did not open" }
           # installing over a running copy, as an update does, must close it and open the new one
-          $p = Start-Process $setup "/SILENT /SUPPRESSMSGBOXES" -PassThru -Wait
+          $p = Start-Process $setup "/SILENT /SUPPRESSMSGBOXES" -PassThru; $p.Handle | Out-Null; if (-not $p.WaitForExit(120000)) { throw "Setup did not finish" }
           if ($p.ExitCode) { throw "Update failed: $($p.ExitCode)" }
           Start-Sleep 6
           if (-not $app.HasExited) { throw "The old copy kept running" }
           if (-not (Get-Process Linked -ErrorAction SilentlyContinue)) { throw "The app did not open after the update" }
           Get-Process Linked | Stop-Process
           Start-Sleep 1
-          $p = Start-Process "$env:LOCALAPPDATA\Programs\Linked\unins000.exe" "/VERYSILENT" -PassThru -Wait
+          $p = Start-Process "$env:LOCALAPPDATA\Programs\Linked\unins000.exe" "/VERYSILENT" -PassThru; $p.Handle | Out-Null; if (-not $p.WaitForExit(120000)) { throw "Setup did not finish" }
           Start-Sleep 3
           if (Test-Path $exe) { throw "Uninstall left the app behind" }
           if (-not (Test-Path "$env:LINKED_DATA\bookmarks.db")) { throw "Uninstall removed the bookmarks" }
