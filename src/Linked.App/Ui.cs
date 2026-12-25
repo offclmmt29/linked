@@ -95,5 +95,7 @@ public static class Ui
 
     private static readonly Brush Marker = Solid("#6B5300"), MarkerText = Solid("#FFE083");
     public static SolidColorBrush Solid(string hex) { var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex)); b.Freeze(); return b; }
+    /// <summary>Runs for mouse, keyboard and screen readers alike.</summary>
+    public static void OnToggle(CheckBox c, Action<bool> set) { c.Checked += (_, _) => set(true); c.Unchecked += (_, _) => set(false); }
     public static void Show(this UIElement e, bool visible) => e.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 }

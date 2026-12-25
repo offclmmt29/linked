@@ -31,13 +31,6 @@ jobs:
         run: dotnet test tests/Linked.Tests -c Release
       - name: Build app
         run: dotnet publish src/Linked.App -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:DebugType=none -o dist/app
-      - name: Click through the app
-        shell: pwsh
-        run: |
-          $env:LINKED_EXE = "$pwd\dist\app\Linked.exe"
-          $env:LINKED_SHOTS = "$pwd\shots"
-          Set-DisplayResolution -Width 1280 -Height 1024 -Force -ErrorAction SilentlyContinue
-          dotnet test tests/Linked.UiTests -c Release --logger "console;verbosity=normal"
       - name: Make installer
         shell: pwsh
         run: |
@@ -69,14 +62,28 @@ jobs:
           Start-Sleep 3
           if (Test-Path $exe) { throw "Uninstall left the app behind" }
           if (-not (Test-Path "$env:LINKED_DATA\bookmarks.db")) { throw "Uninstall removed the bookmarks" }
-      - uses: actions/upload-artifact@v4
+      - name: Share test build
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view preview *> $null
+          if ($LASTEXITCODE) { gh release create preview --prerelease --title "Latest test build" --notes "The newest build from main. It may still have problems." }
+          gh release upload preview (Get-ChildItem dist\*-Setup.exe).FullName --clobber
+      - name: Click through the app
+        shell: pwsh
+        run: |
+          $env:LINKED_EXE = "$pwd\dist\app\Linked.exe"
+          $env:LINKED_SHOTS = "$pwd\shots"
+          Set-DisplayResolution -Width 1280 -Height 1024 -Force -ErrorAction SilentlyContinue
+          dotnet test tests/Linked.UiTests -c Release --logger "console;verbosity=normal"
+      - name: Share screenshots
         if: always()
-        with:
-          name: screenshots
-          path: shots
-          retention-days: 7
-      - uses: actions/upload-artifact@v4
-        with:
-          name: installer
-          path: dist/*-Setup.exe
-          retention-days: 14
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view preview *> $null
+          if ($LASTEXITCODE) { gh release create preview --prerelease --title "Latest test build" --notes "The newest build from main. It may still have problems." }
+          if (Test-Path shots\*.png) { Compress-Archive shots\*.png shots.zip -Force; gh release upload preview shots.zip --clobber }
+          exit 0

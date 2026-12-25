@@ -47,7 +47,7 @@ public sealed class AppTests : IDisposable
         return w;
     }
 
-    private void Kill() { _app!.Kill(); _app.WaitWhileMainHandleIsMissing(TimeSpan.FromMilliseconds(100)); _app.Dispose(); _app = null; }
+    private void Kill() { using var p = System.Diagnostics.Process.GetProcessById(_app!.ProcessId); p.Kill(); p.WaitForExit(); _app.Dispose(); _app = null; }
 
     private static void Until(Func<bool> ok, int seconds = 12, [CallerArgumentExpression(nameof(ok))] string what = "") =>
         Assert.True(Retry.WhileFalse(ok, TimeSpan.FromSeconds(seconds), TimeSpan.FromMilliseconds(120), ignoreException: true).Result, "Waited for: " + what);
@@ -58,7 +58,11 @@ public sealed class AppTests : IDisposable
     private static AutomationElement Get(AutomationElement at, string name, ControlType? type = null)
     {
         AutomationElement? e = null;
-        Until(() => (e = Find(at, name, type)) is not null, what: $"\"{name}\"");
+        if (!Retry.WhileFalse(() => (e = Find(at, name, type)) is not null, TimeSpan.FromSeconds(12), TimeSpan.FromMilliseconds(120), ignoreException: true).Result)
+        {
+            Shot("failed-" + string.Concat(name.Where(char.IsLetterOrDigit)));
+            Assert.Fail($"Waited for \"{name}\". Buttons: {string.Join(" | ", at.FindAllDescendants(c => c.ByControlType(ControlType.Button)).Select(b => b.Name))}");
+        }
         return e!;
     }
 

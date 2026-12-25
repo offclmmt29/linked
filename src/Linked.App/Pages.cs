@@ -204,7 +204,7 @@ public sealed class ImportPage : PageBase
         AutomationProperties.SetAutomationId(go, "ImportGo");
         void Count() { var n = ToAdd().Add.Count; go.Content = $"Import {Library.Many(n)}"; go.IsEnabled = n > 0; }
         var skip = new CheckBox { IsChecked = _skip, Margin = new(0, 8, 0, 4), Content = "Skip bookmarks I already have" };
-        skip.Click += (_, _) => { _skip = skip.IsChecked == true; Count(); };
+        Ui.OnToggle(skip, v => { _skip = v; Count(); });
         Put(Card("CardBox", new TextBlock { Text = "Options", FontWeight = FontWeights.SemiBold }, skip,
             Radio("into", "Keep the browser folders", "Each bookmark goes in its closest folder", !_one, () => _one = false),
             Radio("into", "Put everything in one folder called \"Imported\"", "You can sort them later", _one, () => _one = true)));
@@ -338,7 +338,7 @@ public sealed class ImportPage : PageBase
             chips.Children.Add(c);
         }
         void Look() { name.Opacity = r.On ? 1 : .55; chips.Show(r.On); }
-        on.Click += (_, _) => { r.On = on.IsChecked == true; Look(); changed(); };
+        Ui.OnToggle(on, v => { r.On = v; Look(); changed(); });
         Look();
         var pill = new Border { Background = Ui.Solid(back), CornerRadius = new(10), Padding = new(8, 1, 8, 2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Child = new TextBlock { Text = word, FontSize = 12, Foreground = Ui.Solid(fore) } };
         Grid.SetColumn(name, 1); Grid.SetColumn(chips, 2); Grid.SetColumn(pill, 3);
@@ -534,7 +534,7 @@ public sealed class SettingsPage : PageBase
     private CheckBox Switch(bool on, Action<bool> set)
     {
         var c = new CheckBox { Style = Of("Switch"), IsChecked = on };
-        c.Click += (_, _) => set(c.IsChecked == true);
+        Ui.OnToggle(c, set);
         return c;
     }
 
