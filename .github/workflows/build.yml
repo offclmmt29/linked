@@ -1,0 +1,82 @@
+name: Build
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  workflow_dispatch:
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      DOTNET_NOLOGO: "1"
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Read version
+        id: v
+        shell: pwsh
+        run: |
+          $v = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          "version=$v" >> $env:GITHUB_OUTPUT
+      - name: Test storage, search and import
+        run: dotnet test tests/Linked.Tests -c Release
+      - name: Build app
+        run: dotnet publish src/Linked.App -c Release -r win-x64 --self-contained true -p:PublishReadyToRun=true -p:DebugType=none -o dist/app
+      - name: Click through the app
+        shell: pwsh
+        run: |
+          $env:LINKED_EXE = "$pwd\dist\app\Linked.exe"
+          $env:LINKED_SHOTS = "$pwd\shots"
+          Set-DisplayResolution -Width 1280 -Height 1024 -Force -ErrorAction SilentlyContinue
+          dotnet test tests/Linked.UiTests -c Release --logger "console;verbosity=normal"
+      - name: Make installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          & $iscc /Qp "/DVersion=${{ steps.v.outputs.version }}" installer\linked.iss
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Try the installer
+        shell: pwsh
+        run: |
+          $env:LINKED_DATA = "$env:RUNNER_TEMP\installed-data"
+          $setup = Get-ChildItem dist\*-Setup.exe
+          $p = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES" -PassThru -Wait
+          if ($p.ExitCode) { throw "Installer failed: $($p.ExitCode)" }
+          $exe = "$env:LOCALAPPDATA\Programs\Linked\Linked.exe"
+          $app = Start-Process $exe -PassThru
+          Start-Sleep 6
+          $app.Refresh()
+          if ($app.HasExited -or $app.MainWindowTitle -notlike "Linked v*") { throw "The installed app did not open" }
+          # installing over a running copy, as an update does, must close it and open the new one
+          $p = Start-Process $setup "/SILENT /SUPPRESSMSGBOXES" -PassThru -Wait
+          if ($p.ExitCode) { throw "Update failed: $($p.ExitCode)" }
+          Start-Sleep 6
+          if (-not $app.HasExited) { throw "The old copy kept running" }
+          if (-not (Get-Process Linked -ErrorAction SilentlyContinue)) { throw "The app did not open after the update" }
+          Get-Process Linked | Stop-Process
+          Start-Sleep 1
+          $p = Start-Process "$env:LOCALAPPDATA\Programs\Linked\unins000.exe" "/VERYSILENT" -PassThru -Wait
+          Start-Sleep 3
+          if (Test-Path $exe) { throw "Uninstall left the app behind" }
+          if (-not (Test-Path "$env:LINKED_DATA\bookmarks.db")) { throw "Uninstall removed the bookmarks" }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: shots
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer
+          path: dist/*-Setup.exe
+          retention-days: 14

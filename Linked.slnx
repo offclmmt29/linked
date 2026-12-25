@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Linked.App/Linked.App.csproj" />
+    <Project Path="src/Linked.Core/Linked.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Linked.Tests/Linked.Tests.csproj" />
+    <Project Path="tests/Linked.UiTests/Linked.UiTests.csproj" />
+  </Folder>
+</Solution>
