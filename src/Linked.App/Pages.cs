@@ -457,7 +457,7 @@ public sealed class SettingsPage : PageBase
             Put(Line("Shortcut keys", note, Button("Try it", App.Current.QuickAdd), Pick(["Ctrl + Alt + B", "Ctrl + Alt + S", "Ctrl + Shift + F9"], c.QuickAddKeys, k => { S.Change(S.Settings with { QuickAddKeys = k }); Draw(); })));
         }
         var browsers = Enum.GetValues<OpenWith>().Where(b => Session.IsInstalled(b) || b == c.OpenWith).ToList();
-        static string Label(OpenWith b) => b switch { OpenWith.Edge => "Microsoft Edge", OpenWith.Chrome => "Google Chrome", OpenWith.Firefox => "Firefox", _ => "System default" };
+        static string Label(OpenWith b) => b switch { OpenWith.Edge => "Microsoft Edge", OpenWith.Chrome => "Google Chrome", OpenWith.Firefox => "Firefox", OpenWith.Brave => "Brave", _ => "System default" };
         Put(Line("Open links in", "Which browser opens your bookmarks", Pick([.. browsers.Select(Label)], Label(c.OpenWith), v => S.Change(S.Settings with { OpenWith = browsers.First(b => Label(b) == v) }))));
 
         Put(Text("Storage and backup", "H2"));

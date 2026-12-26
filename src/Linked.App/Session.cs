@@ -105,7 +105,7 @@ public sealed class Session : IDisposable
     public void OpenInBrowser(string url)
     {
         if (Links.Normalize(url) is not { } safe) return; // only web addresses are ever started
-        var exe = Settings.OpenWith switch { OpenWith.Edge => "msedge.exe", OpenWith.Chrome => "chrome.exe", OpenWith.Firefox => "firefox.exe", _ => null };
+        var exe = Settings.OpenWith switch { OpenWith.Edge => "msedge.exe", OpenWith.Chrome => "chrome.exe", OpenWith.Firefox => "firefox.exe", OpenWith.Brave => "brave.exe", _ => null };
         if (exe is not null && AppPath(exe) is { } path)
         {
             var start = new ProcessStartInfo(path) { UseShellExecute = false };
@@ -121,7 +121,7 @@ public sealed class Session : IDisposable
         Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true })?.Dispose();
     }
 
-    public static bool IsInstalled(OpenWith b) => b switch { OpenWith.Edge => AppPath("msedge.exe") is not null, OpenWith.Chrome => AppPath("chrome.exe") is not null, OpenWith.Firefox => AppPath("firefox.exe") is not null, _ => true };
+    public static bool IsInstalled(OpenWith b) => b switch { OpenWith.Edge => AppPath("msedge.exe") is not null, OpenWith.Chrome => AppPath("chrome.exe") is not null, OpenWith.Firefox => AppPath("firefox.exe") is not null, OpenWith.Brave => AppPath("brave.exe") is not null, _ => true };
 
     private static string? AppPath(string exe)
     {
@@ -129,6 +129,15 @@ public sealed class Session : IDisposable
         {
             using var k = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths\" + exe);
             if (k?.GetValue(null) is string p && File.Exists(p.Trim('"'))) return p.Trim('"');
+        }
+        if (exe == "brave.exe") // Brave does not always register itself, so also look in its usual folders
+        {
+            foreach (var env in new[] { "ProgramFiles", "ProgramFiles(x86)", "LocalAppData" })
+            {
+                if (Environment.GetEnvironmentVariable(env) is not { Length: > 0 } dir) continue;
+                var p = Path.Combine(dir, "BraveSoftware", "Brave-Browser", "Application", "brave.exe");
+                if (File.Exists(p)) return p;
+            }
         }
         return null;
     }

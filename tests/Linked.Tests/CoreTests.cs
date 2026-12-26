@@ -239,7 +239,7 @@ public sealed class CoreTests : IDisposable
     {
         var p = File_("settings.json");
         Assert.Equal(new Settings(), Settings.Load(p));
-        var s = new Settings { ConfirmDelete = false, OpenWith = OpenWith.Firefox, KeepBackups = 5 };
+        var s = new Settings { ConfirmDelete = false, OpenWith = OpenWith.Brave, KeepBackups = 5 };
         s.Save(p);
         Assert.Equal(s, Settings.Load(p));
         File.WriteAllText(p, "{ nope");
