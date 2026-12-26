@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace Linked.Core;
 
 public enum BackupFrequency { Daily, Weekly, OnClose }
-public enum OpenWith { SystemDefault, Edge, Chrome, Firefox }
+public enum OpenWith { SystemDefault, Edge, Chrome, Firefox, Brave }
 
 public sealed record Settings
 {
