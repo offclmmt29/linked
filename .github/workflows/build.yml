@@ -78,6 +78,17 @@ jobs:
           $env:LINKED_SHOTS = "$pwd\shots"
           Set-DisplayResolution -Width 1280 -Height 1024 -Force -ErrorAction SilentlyContinue
           dotnet test tests/Linked.UiTests -c Release --logger "console;verbosity=normal"
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the app's update check reads the latest full release, so a new version number is published as one
+          $tag = "v${{ steps.v.outputs.version }}"
+          gh release view $tag *> $null
+          if ($LASTEXITCODE) { gh release create $tag --target ${{ github.sha }} --title "Linked ${{ steps.v.outputs.version }}" --notes "Open the app, go to Settings, then Updates, to install this version." }
+          gh release upload $tag (Get-ChildItem dist\*-Setup.exe).FullName --clobber
       - name: Share screenshots
         if: always()
         shell: pwsh

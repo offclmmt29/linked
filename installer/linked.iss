@@ -1,6 +1,6 @@
 ; Installs Linked for the current person only, so no administrator rights are needed.
 #ifndef Version
-  #define Version "1.0.0"
+  #define Version "1.0.1"
 #endif
 [Setup]
 AppId={{6F0B4A53-9C1E-4B7E-A0D3-5E2C8F1B7D44}
