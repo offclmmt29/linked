@@ -10,6 +10,10 @@ public sealed record Settings
 {
     public bool AutoFetchTitles { get; init; } = true;
     public bool SuggestTags { get; init; } = true;
+    public int MaxSuggestedTags { get; init; } = 5;
+    public int MaxNewTags { get; init; } = 2;
+    /// <summary>Tags the person turned down, by site, so they are not suggested there again.</summary>
+    public Dictionary<string, string[]> RejectedTags { get; init; } = [];
     public bool ConfirmDelete { get; init; } = true;
     public bool QuickAdd { get; init; } = true;
     public string QuickAddKeys { get; init; } = "Ctrl + Alt + B";
@@ -21,6 +25,18 @@ public sealed record Settings
     public DateTime? LastUpdateCheck { get; init; }
     public double Width { get; init; } = 1100;
     public double Height { get; init; } = 700;
+
+    [JsonIgnore]
+    public TagLimits TagLimits => new(MaxSuggestedTags, MaxNewTags).Clamped();
+
+    public IReadOnlySet<string> RejectedFor(string host) => RejectedTags.TryGetValue(host, out var t) ? t.ToHashSet() : new HashSet<string>();
+
+    public Settings WithRejected(string host, string tag)
+    {
+        var old = RejectedTags.TryGetValue(host, out var t) ? t : Array.Empty<string>();
+        if (old.Contains(tag)) return this;
+        return this with { RejectedTags = new Dictionary<string, string[]>(RejectedTags) { [host] = [.. old, tag] } };
+    }
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
 
