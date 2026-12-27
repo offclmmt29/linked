@@ -256,7 +256,12 @@ public sealed class ImportPage : PageBase
             catch (OperationCanceledException) { First(); return; }
             finally { Unloaded -= Left; }
         }
-        foreach (var r in todo) if (S.Settings.SuggestTags) r.Smart = [.. TagSuggester.Suggest(r.Link.Url!, r.Title, S.Library).Take(3)];
+        if (S.Settings.SuggestTags)
+        {
+            var limits = S.Settings.TagLimits;
+            var suggester = new TagSuggester(S.Library);
+            foreach (var r in todo) r.Smart = [.. suggester.For(r.Link.Url!, r.Title, 0, limits, S.Settings.RejectedFor(Links.Host(r.Link.Url!))).Take(3)];
+        }
         Review(rows);
     }
 
@@ -448,6 +453,12 @@ public sealed class SettingsPage : PageBase
         Put(Text("Bookmarks", "H2"));
         Put(Line("Get titles automatically", "Fills in the page title when you paste a link", Switch(c.AutoFetchTitles, v => S.Change(S.Settings with { AutoFetchTitles = v }))));
         Put(Line("Suggest tags", "Based on the site, the page title and your own tags. You choose which to add.", Switch(c.SuggestTags, v => S.Change(S.Settings with { SuggestTags = v }))));
+        if (c.SuggestTags)
+        {
+            Put(Line("Most tags to suggest", "How many tags Linked suggests for one bookmark", Pick(["3", "5", "7", "10"], Near(c.MaxSuggestedTags, 3, 5, 7, 10), v => S.Change(S.Settings with { MaxSuggestedTags = int.Parse(v) }))));
+            Put(Line("Most new tags", "Of those, how many may be tags you have not used before. The rest come from tags you already have.", Pick(["0", "1", "2", "3", "5"], Near(c.MaxNewTags, 0, 1, 2, 3, 5), v => S.Change(S.Settings with { MaxNewTags = int.Parse(v) }))));
+            Put(Line("Tag my library", "Looks through your bookmarks and shows tags you could add. You check the list first. Nothing changes until you press Add.", Button("Review suggestions", RetagPreview)));
+        }
         Put(Line("Ask before deleting", "Shows a confirmation first", Switch(c.ConfirmDelete, v => S.Change(S.Settings with { ConfirmDelete = v }))));
         Put(Line("Quick add shortcut", "Copy a link in any program, then press the keys to save it. The app stays running near the clock.", Switch(c.QuickAdd, v => { S.Change(S.Settings with { QuickAdd = v }); Draw(); })));
         if (c.QuickAdd)
@@ -475,6 +486,16 @@ public sealed class SettingsPage : PageBase
         Put(Line("Linked", "Version " + Session.VersionText));
         Put(_updates);
         DrawUpdates();
+    }
+
+    private static string Near(int value, params int[] options) => options.OrderBy(o => Math.Abs(o - value)).First().ToString();
+
+    private void RetagPreview()
+    {
+        var limits = S.Settings.TagLimits;
+        var changes = new TagSuggester(S.Library).Retag(limits, host => S.Settings.RejectedFor(host));
+        new RetagDialog(S, changes) { Owner = Window.GetWindow(this) }.ShowDialog();
+        Draw();
     }
 
     private void DrawUpdates()

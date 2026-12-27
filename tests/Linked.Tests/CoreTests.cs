@@ -200,6 +200,61 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void Tag_suggestions_keep_to_the_limits_and_reuse_existing_tags()
+    {
+        _lib.AddMany([B("Intro to piano", "https://music.example.com/a", "Work", "piano", "lessons"), B("Piano scales", "https://music.example.com/b", "Work", "piano")]);
+        var all = _lib.State.Bookmarks.Values.SelectMany(b => b.Tags).ToHashSet();
+        var s = TagSuggester.Suggest("https://music.example.com/c", "Best 2024 article about jazz improvisation harmony theory voicings", _lib, 0, 5, 2, null, "A blog post on chords");
+        Assert.InRange(s.Count, 1, 5);
+        Assert.Contains("piano", s);                                // same site: an existing tag is reused
+        Assert.True(s.Count(t => !all.Contains(t)) <= 2);           // at most 2 brand-new tags
+        Assert.DoesNotContain(s, t => t is "best" or "article" or "blog" or "post" or "2024" or "on" or "a");
+        Assert.All(TagSuggester.Suggest("https://music.example.com/c", "jazz improvisation harmony theory", _lib, 0, 5, 0), t => Assert.Contains(t, all));
+        Assert.True(TagSuggester.Suggest("https://music.example.com/c", "jazz improvisation harmony theory voicings", _lib, 0, 2, 2).Count <= 2);
+    }
+
+    [Fact]
+    public void Similar_bookmarks_lend_their_tags()
+    {
+        _lib.AddMany([B("Sourdough starter basics", "https://one.example.com/x", "Work", "baking")]);
+        Assert.Contains("baking", TagSuggester.Suggest("https://two.example.org/y", "Sourdough starter troubleshooting", _lib));
+    }
+
+    [Fact]
+    public void Turned_down_tags_are_not_suggested_again_for_that_site()
+    {
+        _lib.AddMany([B("Intro", "https://music.example.com/a", "Work", "piano")]);
+        var before = TagSuggester.Suggest("https://www.music.example.com/b", "Piano things", _lib);
+        Assert.Contains("piano", before);
+        var settings = new Settings().WithRejected("music.example.com", "piano");
+        var after = TagSuggester.Suggest("https://www.music.example.com/b", "Piano things", _lib, 0, 5, 2, settings.RejectedFor("music.example.com"));
+        Assert.DoesNotContain("piano", after);
+        Assert.Contains("piano", TagSuggester.Suggest("https://other.example.com/b", "Piano things", _lib, 0, 5, 2, settings.RejectedFor("other.example.com")));
+        // it survives closing the app
+        var path = File_("settings.json");
+        settings.Save(path);
+        Assert.Contains("piano", Settings.Load(path).RejectedFor("music.example.com"));
+        Assert.Equal(5, Settings.Load(path).TagLimits.MaxTags);
+    }
+
+    [Fact]
+    public void Retag_previews_without_changing_anything_and_adds_nothing_until_asked()
+    {
+        _lib.AddMany([B("Piano one", "https://music.example.com/a", "Work", "piano"), B("Piano two", "https://music.example.com/b", "Work")]);
+        var before = Shape(_lib.State);
+        var changes = new TagSuggester(_lib).Retag(new(5, 2), _ => null);
+        Assert.Equal(before, Shape(_lib.State));                   // preview only
+        var two = Assert.Single(changes, c => c.Bookmark.Title == "Piano two");
+        Assert.Contains("piano", two.Add);
+        Assert.All(changes, c => Assert.True(c.Bookmark.Tags.Length + c.Add.Length <= 5));
+        _lib.AddTags(changes.ToDictionary(c => c.Bookmark.Id, c => c.Add));
+        Assert.Contains("piano", _lib.State.Bookmarks[two.Bookmark.Id].Tags);
+        DiskMatches();
+        Assert.True(_lib.Undo());                                   // one Undo takes all of it back
+        Assert.Equal(before, Shape(_lib.State));
+    }
+
+    [Fact]
     public void Backup_restore_and_prune()
     {
         var folder = File_("Backups");

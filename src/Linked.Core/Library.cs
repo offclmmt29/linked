@@ -95,6 +95,15 @@ public sealed class Library
             $"Changed tags on {Many(ids.Count)}");
     }
 
+    /// <summary>Adds different tags to different bookmarks as one change, so one Undo takes all of it back.</summary>
+    public void AddTags(IReadOnlyDictionary<long, ImmutableArray<string>> add)
+    {
+        var next = State.Bookmarks.SetItems(add.Where(a => Find(a.Key) is not null && !a.Value.IsEmpty)
+            .Select(a => KeyValuePair.Create(a.Key, Find(a.Key)! with { Tags = CleanTags(Find(a.Key)!.Tags.Concat(a.Value)) })));
+        if (add.Count == 0) return;
+        Commit(State with { Bookmarks = next }, $"Added tags to {Many(add.Count)}");
+    }
+
     /// <summary>Fills in a title found later. It is not a change the person made, so it does not replace what can be undone.</summary>
     public void SetFoundTitle(long id, string title)
     {

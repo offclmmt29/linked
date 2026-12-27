@@ -172,6 +172,49 @@ public sealed class TagsDialog : DialogWindow
     }
 }
 
+/// <summary>Shows the tags that would be added to the library. Nothing is saved until Add is pressed, and a backup is made first.</summary>
+public sealed class RetagDialog : DialogWindow
+{
+    private const int Shown = 200;
+
+    public RetagDialog(Session s, IReadOnlyList<TagChange> changes) : base("Tag my library", 620)
+    {
+        var rows = changes.Take(Shown).ToList();
+        var picked = rows.ToHashSet();
+        Put(Text(changes.Count == 0 ? "Nothing to add. Your bookmarks already have the tags Linked can suggest." : "Untick anything you do not want. Your bookmarks keep the tags they have now.")).Margin = new(0, 12, 0, 8);
+        Button go = null!;
+        var list = new StackPanel();
+        foreach (var r in rows)
+        {
+            var box = new CheckBox { IsChecked = true, Margin = new(0, 0, 0, 6), Content = new StackPanel { Children = { new TextBlock { Text = r.Bookmark.Title, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 500 }, new TextBlock { Text = "+ " + string.Join(", ", r.Add), Foreground = Ui.Solid("#60CDFF"), FontSize = 12 } } } };
+            AutomationProperties.SetName(box, "Add tags to " + r.Bookmark.Title);
+            Ui.OnToggle(box, v => { if (v) picked.Add(r); else picked.Remove(r); Update(); });
+            list.Children.Add(box);
+        }
+        if (rows.Count > 0) Put(new ScrollViewer { Content = list, MaxHeight = 360, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        if (changes.Count > Shown) Put(Text($"Showing the first {Shown:N0} of {changes.Count:N0}. Add these, then open this again for the rest.", "Small")).Margin = new(0, 8, 0, 0);
+        Put(Text("A backup of your library is made first. You can also undo this right after.", "Small")).Margin = new(0, 8, 0, 0);
+        var error = Put(Text("", "Small"));
+        error.Foreground = Ui.Solid("#FFB0B0");
+        error.Show(false);
+        go = Buttons("Add", "Primary", () =>
+        {
+            try { s.BackUpNow(); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or Microsoft.Data.Sqlite.SqliteException)
+            {
+                error.Text = "Couldn't make a backup first, so nothing was changed. " + e.Message;
+                error.Show(true);
+                return;
+            }
+            s.Library.AddTags(picked.ToDictionary(r => r.Bookmark.Id, r => r.Add));
+            DialogResult = true;
+        });
+        void Update() { go.Content = $"Add to {Library.Many(picked.Count)}"; go.IsEnabled = picked.Count > 0; }
+        Update();
+        if (rows.Count == 0) go.Show(false);
+    }
+}
+
 /// <summary>Adds or edits one bookmark. Also used as the small Quick add window.</summary>
 public sealed class BookmarkDialog : DialogWindow
 {
@@ -281,18 +324,33 @@ public sealed class BookmarkDialog : DialogWindow
     private void Suggest()
     {
         var have = Library.ParseTags(_tags.Text);
-        var smart = _s.Settings.SuggestTags ? TagSuggester.Suggest(_url.Text, _title.Text, _s.Library, _editing?.Id ?? 0).Where(t => !have.Contains(t)).ToList() : [];
-        Fill(_smart, "Suggested for this link:", smart, "SmartChip");
+        var host = Links.Host(Links.Normalize(_url.Text) ?? "");
+        var limits = _s.Settings.TagLimits;
+        // tags already typed use up some of the room, so the total never goes over the limit
+        var room = limits.MaxTags - have.Length;
+        var smart = _s.Settings.SuggestTags && room > 0
+            ? TagSuggester.Suggest(_url.Text, _title.Text, _s.Library, _editing?.Id ?? 0, limits.MaxTags + have.Length, limits.MaxNew, _s.Settings.RejectedFor(host), _notes?.Text ?? _editing?.Notes ?? "")
+                .Where(t => !have.Contains(t)).Take(room).ToList()
+            : [];
+        Fill(_smart, "Suggested for this link:", smart, "SmartChip", host);
         Fill(_often, "Often used:", _s.Library.TagCounts().Select(t => t.Tag).Where(t => !have.Contains(t) && !smart.Contains(t)).Take(smart.Count > 0 ? 4 : 6), "Chip");
     }
 
-    private void Fill(WrapPanel p, string label, IEnumerable<string> tags, string style)
+    private void Fill(WrapPanel p, string label, IEnumerable<string> tags, string style, string? rejectOn = null)
     {
         p.Children.Clear();
         foreach (var t in tags)
         {
             if (p.Children.Count == 0) p.Children.Add(new TextBlock { Text = label, Style = (Style)FindResource("Small"), Margin = new(0, 2, 7, 0) });
             p.Children.Add(Chip("+ " + t, style, () => { _tags.Text = WithTag(_tags.Text, t); _tags.CaretIndex = _tags.Text.Length; }));
+            if (rejectOn is { Length: > 0 })
+            {
+                // turning a tag down is remembered for this site, so it does not come back
+                var no = Chip("✕", "Chip", () => { _s.Change(_s.Settings.WithRejected(rejectOn, t)); Suggest(); });
+                AutomationProperties.SetName(no, $"Don't suggest {t} for {rejectOn}");
+                no.ToolTip = $"Don't suggest \"{t}\" for {rejectOn} again";
+                p.Children.Add(no);
+            }
         }
         p.Show(p.Children.Count > 0);
     }
