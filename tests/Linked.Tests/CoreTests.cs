@@ -209,7 +209,7 @@ public sealed class CoreTests : IDisposable
         Assert.Contains("piano", s);                                // same site: an existing tag is reused
         Assert.True(s.Count(t => !all.Contains(t)) <= 2);           // at most 2 brand-new tags
         Assert.DoesNotContain(s, t => t is "best" or "article" or "blog" or "post" or "2024" or "on" or "a");
-        Assert.Empty(TagSuggester.Suggest("https://music.example.com/c", "jazz improvisation harmony theory", _lib, 0, 5, 0).Where(t => !all.Contains(t)));
+        Assert.All(TagSuggester.Suggest("https://music.example.com/c", "jazz improvisation harmony theory", _lib, 0, 5, 0), t => Assert.Contains(t, all));
         Assert.True(TagSuggester.Suggest("https://music.example.com/c", "jazz improvisation harmony theory voicings", _lib, 0, 2, 2).Count <= 2);
     }
 
