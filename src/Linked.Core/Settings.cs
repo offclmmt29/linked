@@ -27,7 +27,7 @@ public sealed record Settings
     public double Height { get; init; } = 700;
 
     [JsonIgnore]
-    public TagLimits TagLimits => new(MaxSuggestedTags, MaxNewTags).Clamped();
+    public TagLimits TagLimits => new TagLimits(MaxSuggestedTags, MaxNewTags).Clamped();
 
     public IReadOnlySet<string> RejectedFor(string host) => RejectedTags.TryGetValue(host, out var t) ? t.ToHashSet() : new HashSet<string>();
 
