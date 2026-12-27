@@ -78,17 +78,18 @@ jobs:
           $env:LINKED_SHOTS = "$pwd\shots"
           Set-DisplayResolution -Width 1280 -Height 1024 -Force -ErrorAction SilentlyContinue
           dotnet test tests/Linked.UiTests -c Release --logger "console;verbosity=normal"
-      - name: Publish release
+      - name: Draft release
         if: github.ref == 'refs/heads/main'
         shell: pwsh
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # the app's update check reads the latest full release, so a new version number is published as one
+          # a new version number is only ever made as a DRAFT, and a release that already exists is never touched.
+          # Publishing is a separate step done by hand after the draft has been checked.
           $tag = "v${{ steps.v.outputs.version }}"
-          gh release view $tag *> $null
-          if ($LASTEXITCODE) { gh release create $tag --target ${{ github.sha }} --title "Linked ${{ steps.v.outputs.version }}" --notes "Open the app, go to Settings, then Updates, to install this version." }
-          gh release upload $tag (Get-ChildItem dist\*-Setup.exe).FullName --clobber
+          $exists = gh api "repos/${{ github.repository }}/releases?per_page=100" --jq "[.[] | select(.tag_name == `"$tag`")] | length"
+          if ($exists -ne "0") { Write-Host "Release $tag already exists, leaving it alone."; exit 0 }
+          gh release create $tag --draft --target ${{ github.sha }} --title "Linked ${{ steps.v.outputs.version }}" --notes "Draft. Not published yet." (Get-ChildItem dist\*-Setup.exe).FullName
       - name: Share screenshots
         if: always()
         shell: pwsh
