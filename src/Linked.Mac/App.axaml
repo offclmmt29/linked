@@ -1,0 +1,41 @@
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Linked.Mac.App" RequestedThemeVariant="Dark">
+  <Application.Resources>
+    <Color x:Key="SystemAccentColor">#0A84FF</Color>
+    <Color x:Key="SystemAccentColorDark1">#0A84FF</Color>
+    <Color x:Key="SystemAccentColorDark2">#0A84FF</Color>
+    <Color x:Key="SystemAccentColorDark3">#0A84FF</Color>
+    <Color x:Key="SystemAccentColorLight1">#3395FF</Color>
+    <Color x:Key="SystemAccentColorLight2">#3395FF</Color>
+    <Color x:Key="SystemAccentColorLight3">#3395FF</Color>
+    <SolidColorBrush x:Key="TextControlBackground" Color="#2D2D2D"/>
+    <SolidColorBrush x:Key="TextControlBackgroundPointerOver" Color="#323232"/>
+    <SolidColorBrush x:Key="TextControlBackgroundFocused" Color="#363636"/>
+    <SolidColorBrush x:Key="TextControlBorderBrush" Color="Transparent"/>
+    <SolidColorBrush x:Key="TextControlBorderBrushPointerOver" Color="Transparent"/>
+    <SolidColorBrush x:Key="TextControlBorderBrushFocused" Color="Transparent"/>
+    <SolidColorBrush x:Key="TextControlForeground" Color="White"/>
+    <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="White"/>
+    <SolidColorBrush x:Key="TextControlForegroundFocused" Color="White"/>
+    <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="#858585"/>
+    <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="#858585"/>
+    <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="#858585"/>
+    <SolidColorBrush x:Key="ComboBoxBackground" Color="#2D2D2D"/>
+    <SolidColorBrush x:Key="ComboBoxBackgroundPointerOver" Color="#323232"/>
+    <SolidColorBrush x:Key="ComboBoxBackgroundPressed" Color="#323232"/>
+    <SolidColorBrush x:Key="ComboBoxBackgroundFocused" Color="#363636"/>
+    <SolidColorBrush x:Key="ComboBoxBorderBrush" Color="Transparent"/>
+    <SolidColorBrush x:Key="ComboBoxBorderBrushPointerOver" Color="Transparent"/>
+    <SolidColorBrush x:Key="ComboBoxBorderBrushPressed" Color="Transparent"/>
+    <SolidColorBrush x:Key="ComboBoxBorderBrushFocused" Color="Transparent"/>
+    <SolidColorBrush x:Key="ButtonBackground" Color="#383838"/>
+    <SolidColorBrush x:Key="ButtonBackgroundPointerOver" Color="#414141"/>
+    <SolidColorBrush x:Key="ButtonBackgroundPressed" Color="#363636"/>
+    <SolidColorBrush x:Key="ButtonBorderBrush" Color="Transparent"/>
+    <SolidColorBrush x:Key="ButtonBorderBrushPointerOver" Color="Transparent"/>
+    <SolidColorBrush x:Key="ButtonBorderBrushPressed" Color="Transparent"/>
+  </Application.Resources>
+  <Application.Styles>
+    <FluentTheme/>
+    <StyleInclude Source="avares://Linked/Styles.axaml"/>
+  </Application.Styles>
+</Application>

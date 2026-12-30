@@ -1,0 +1,76 @@
+name: Mac
+on:
+  pull_request:
+    paths: ["src/**", "tests/**", "installer/mac/**", ".github/workflows/mac.yml", "Directory.Build.props"]
+  workflow_dispatch:
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+permissions:
+  contents: write
+env:
+  DOTNET_NOLOGO: "1"
+  DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+  AVALONIA_TELEMETRY_OPTOUT: "1"
+jobs:
+  screens:
+    # the Mac screens open without a display on a plain Linux machine, so this is quick and cheap
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Test storage, search, tags and import
+        run: dotnet test tests/Linked.Tests -c Release
+      - name: Click through the Mac screens
+        env:
+          LINKED_SHOTS: ${{ github.workspace }}/mac-shots
+        run: dotnet test tests/Linked.MacTests -c Release
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mac-screens
+          path: mac-shots/*.png
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - name: Read version
+        id: v
+        run: echo "version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)" >> "$GITHUB_OUTPUT"
+      - name: Make the installers (Apple chip and Intel)
+        run: |
+          installer/mac/build-dmg.sh "${{ steps.v.outputs.version }}" osx-arm64 arm64
+          installer/mac/build-dmg.sh "${{ steps.v.outputs.version }}" osx-x64 intel
+      - name: Try the installer
+        timeout-minutes: 5
+        run: |
+          set -euo pipefail
+          DMG=$(ls dist/*-mac-arm64.dmg)
+          MOUNT=$(hdiutil attach "$DMG" -nobrowse | tail -1 | sed 's/.*\(\/Volumes\/.*\)/\1/')
+          rm -rf "$HOME/Applications/Linked.app"; mkdir -p "$HOME/Applications"
+          cp -R "$MOUNT/Linked.app" "$HOME/Applications/"
+          hdiutil detach "$MOUNT" -quiet
+          export LINKED_DATA="$RUNNER_TEMP/installed-data"
+          "$HOME/Applications/Linked.app/Contents/MacOS/Linked" > "$RUNNER_TEMP/linked.log" 2>&1 &
+          PID=$!
+          sleep 10
+          kill -0 $PID || { echo "The installed app did not stay open"; cat "$RUNNER_TEMP/linked.log"; exit 1; }
+          [ -f "$LINKED_DATA/bookmarks.db" ] || { echo "The app did not make its bookmarks file"; exit 1; }
+          mkdir -p shots; screencapture -x shots/mac-desktop.png || true
+          kill $PID || true
+          codesign --verify --deep --strict "$HOME/Applications/Linked.app"
+          lipo -archs "dist/mac-intel/Linked.app/Contents/MacOS/Linked"
+      - name: Share test build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view mac-preview >/dev/null 2>&1 || gh release create mac-preview --prerelease --title "Latest Mac test build" --notes "Test builds of the Mac app. They may still have problems."
+          gh release upload mac-preview dist/*-mac-*.dmg --clobber
+          if ls shots/*.png >/dev/null 2>&1; then (cd shots && zip -q ../mac-shots.zip *.png) && gh release upload mac-preview mac-shots.zip --clobber; fi

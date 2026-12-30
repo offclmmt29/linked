@@ -13,9 +13,12 @@ public sealed class Updates : IDisposable
 {
     public const string Repository = "offclmmt29/linked";
     private readonly HttpClient _http;
+    private readonly string _assetSuffix;
 
-    public Updates(HttpMessageHandler? handler = null)
+    /// <param name="assetSuffix">The end of the installer's file name. The Windows app looks for "-Setup.exe", the Mac app for its own disk image.</param>
+    public Updates(HttpMessageHandler? handler = null, string assetSuffix = "-Setup.exe")
     {
+        _assetSuffix = assetSuffix;
         _http = new(handler ?? new SocketsHttpHandler { ConnectTimeout = TimeSpan.FromSeconds(8) });
         _http.DefaultRequestHeaders.UserAgent.ParseAdd("Linked-App");
     }
@@ -36,7 +39,7 @@ public sealed class Updates : IDisposable
                 var url = a.GetProperty("browser_download_url").GetString();
                 var hash = a.TryGetProperty("digest", out var d) ? d.GetString() : null;
                 // an installer is only offered when its checksum is known, so a damaged download is never run
-                if (a.GetProperty("name").GetString() is { } n && n.EndsWith("-Setup.exe", StringComparison.OrdinalIgnoreCase)
+                if (a.GetProperty("name").GetString() is { } n && n.EndsWith(_assetSuffix, StringComparison.OrdinalIgnoreCase)
                     && url is not null && url.StartsWith($"https://github.com/{Repository}/", StringComparison.OrdinalIgnoreCase) && hash is not null && hash.StartsWith("sha256:", StringComparison.Ordinal))
                     return new(UpdateStatus.Available, v, url, hash[7..], a.GetProperty("size").GetInt64());
             }

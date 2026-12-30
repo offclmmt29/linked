@@ -13,7 +13,7 @@ public sealed class RejectedMap : Dictionary<string, string[]>
 }
 
 public enum BackupFrequency { Daily, Weekly, OnClose }
-public enum OpenWith { SystemDefault, Edge, Chrome, Firefox, Brave }
+public enum OpenWith { SystemDefault, Edge, Chrome, Firefox, Brave, Safari }
 
 public sealed record Settings
 {
