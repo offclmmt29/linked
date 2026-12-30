@@ -1,4 +1,4 @@
-<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Linked.Mac.App" RequestedThemeVariant="Dark">
+<Application xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" x:Class="Linked.Mac.App" Name="Linked" RequestedThemeVariant="Dark">
   <Application.Resources>
     <Color x:Key="SystemAccentColor">#0A84FF</Color>
     <Color x:Key="SystemAccentColorDark1">#0A84FF</Color>

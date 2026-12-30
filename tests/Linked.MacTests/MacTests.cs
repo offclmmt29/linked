@@ -150,6 +150,18 @@ public sealed class MacTests : IDisposable
         Assert.Equal("Hello page", Assert.Single(s.Library.State.Bookmarks.Values).Title);
     }
 
+    [AvaloniaFact]
+    public void The_app_is_called_Linked_everywhere_the_mac_shows_a_name()
+    {
+        // the Mac names the menu bar after this; without it, it says "Avalonia Application"
+        Assert.Equal("Linked", Application.Current!.Name);
+        var (w, _) = Open(0);
+        Assert.StartsWith("Linked", w.Title);
+        var plist = File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "../../../../../installer/mac/build-dmg.sh"));
+        Assert.Contains("<key>CFBundleName</key><string>Linked</string>", plist);
+        Assert.Contains("<key>CFBundleDisplayName</key><string>Linked</string>", plist);
+    }
+
     [Fact]
     public void Shortcut_text_becomes_the_keys_a_mac_understands()
     {
