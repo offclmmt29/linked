@@ -80,7 +80,7 @@ public sealed class AppTests : IDisposable
     private static void Type(AutomationElement at, string box, string text) => Get(at, box, ControlType.Edit).Patterns.Value.Pattern.SetValue(text);
     private static string Value(AutomationElement at, string box) => Get(at, box, ControlType.Edit).Patterns.Value.Pattern.Value.Value;
     /// <summary>Clicks the name, because the middle of a row can be a tag button.</summary>
-    private static void ClickRow(AutomationElement w, string title) { var r = Row(w, title).BoundingRectangle; Mouse.Click(new(r.X + 90, r.Y + r.Height / 2)); }
+    private static void ClickRow(AutomationElement w, string title) { var r = Row(w, title).BoundingRectangle; Mouse.Click(new System.Drawing.Point(r.X + 90, r.Y + r.Height / 2)); }
     private static AutomationElement Row(AutomationElement w, string title) => Get(w, title, ControlType.DataItem);
     private static void Choose(AutomationElement at, string combo, string item) { var c = Get(at, combo, ControlType.ComboBox).AsComboBox(); c.Select(item); c.Collapse(); }
 
