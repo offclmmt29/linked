@@ -22,6 +22,8 @@ public sealed class AppTests : IDisposable
     private static readonly string Exe = Environment.GetEnvironmentVariable("LINKED_EXE") ?? throw new InvalidOperationException("Set LINKED_EXE first.");
     private static readonly string Shots = Directory.CreateDirectory(Environment.GetEnvironmentVariable("LINKED_SHOTS") ?? "shots").FullName;
     private readonly string _data = Path.Combine(Directory.CreateTempSubdirectory("linkedui").FullName, "Linked");
+    /// <summary>LINKED_QUIET=1 is for a PC somebody is using: no mouse, no typing and no pictures of the screen.</summary>
+    private static readonly bool Quiet = Environment.GetEnvironmentVariable("LINKED_QUIET") == "1";
     private readonly UIA3Automation _ui = new();
     private Application? _app;
     private HttpListener? _web;
@@ -77,6 +79,8 @@ public sealed class AppTests : IDisposable
     private static void PressId(AutomationElement at, string id) => at.FindFirstDescendant(c => c.ByAutomationId(id))!.Patterns.Invoke.Pattern.Invoke();
     private static void Type(AutomationElement at, string box, string text) => Get(at, box, ControlType.Edit).Patterns.Value.Pattern.SetValue(text);
     private static string Value(AutomationElement at, string box) => Get(at, box, ControlType.Edit).Patterns.Value.Pattern.Value.Value;
+    /// <summary>Clicks the name, because the middle of a row can be a tag button.</summary>
+    private static void ClickRow(AutomationElement w, string title) { var r = Row(w, title).BoundingRectangle; Mouse.Click(new(r.X + 90, r.Y + r.Height / 2)); }
     private static AutomationElement Row(AutomationElement w, string title) => Get(w, title, ControlType.DataItem);
     private static void Choose(AutomationElement at, string combo, string item) { var c = Get(at, combo, ControlType.ComboBox).AsComboBox(); c.Select(item); c.Collapse(); }
 
@@ -87,7 +91,7 @@ public sealed class AppTests : IDisposable
         return d!;
     }
 
-    private static void Shot(string name) { Thread.Sleep(450); using var i = Capture.Screen(); i.ToFile(Path.Combine(Shots, name + ".png")); }
+    private static void Shot(string name) { if (Quiet) return; Thread.Sleep(450); using var i = Capture.Screen(); i.ToFile(Path.Combine(Shots, name + ".png")); }
 
     private static void Keys(params VirtualKeyShort[] keys) { Keyboard.TypeSimultaneously(keys); Wait.UntilInputIsProcessed(); }
 
@@ -205,9 +209,9 @@ public sealed class AppTests : IDisposable
         Press(w, "Undo");
         Until(() => Saved().Bookmarks.Values.Count(b => b.Folder == "Recipes") == 2);
 
-        Row(w, "Aeon").Click();
+        ClickRow(w, "Aeon");
         Keyboard.Press(VirtualKeyShort.SHIFT);
-        Row(w, "BBC News").Click();
+        ClickRow(w, "BBC News");
         Keyboard.Release(VirtualKeyShort.SHIFT);
         Get(w, "4 selected");
         Press(w, "Edit tags");
@@ -251,7 +255,7 @@ public sealed class AppTests : IDisposable
     private void Pick(string entry)
     {
         var m = Retry.WhileNull(() => _ui.GetDesktop().FindFirstDescendant(c => c.ByName(entry).And(c.ByControlType(ControlType.MenuItem))), TimeSpan.FromSeconds(8)).Result!;
-        if (m.Patterns.Invoke.IsSupported) m.Patterns.Invoke.Pattern.Invoke(); else m.Click();
+        if (m.Patterns.Invoke.IsSupported) m.Patterns.Invoke.Pattern.Invoke(); else m.Patterns.Toggle.Pattern.Toggle();
         Wait.UntilInputIsProcessed();
     }
 
@@ -268,14 +272,14 @@ public sealed class AppTests : IDisposable
         }
         var w = Start();
         Until(() => FirstRow(w) == "Apple");
-        Get(w, "Added", ControlType.HeaderItem).Click();
+        Get(w, "Added", ControlType.HeaderItem).Patterns.Invoke.Pattern.Invoke();
         Until(() => FirstRow(w) == "Cherry");
         Get(w, "Today");
         Get(w, "Yesterday");
         Shot("23-newest-first");
-        Get(w, "Added", ControlType.HeaderItem).Click();
+        Get(w, "Added", ControlType.HeaderItem).Patterns.Invoke.Pattern.Invoke();
         Until(() => FirstRow(w) == "Apple");
-        Get(w, "Filter by date added").Click();
+        Press(w, "Filter by date added");
         Shot("24-date-filter");
         Pick("Last 7 days");
         Until(() => Id(w, "Status").StartsWith("Showing 3 of 5"));
@@ -288,6 +292,15 @@ public sealed class AppTests : IDisposable
         Press(w, "Show all bookmarks");
         Until(() => Id(w, "Status") == "5 bookmarks" || Id(w, "Status").StartsWith("5 bookmarks"));
 
+        if (Quiet)
+        {
+            var was = Get(w, "Name column width").BoundingRectangle.X;
+            Kill();
+            (Settings.Load(Path.Combine(_data, "settings.json")) with { NameWidth = 150 }).Save(Path.Combine(_data, "settings.json"));
+            w = Start();
+            Until(() => Get(w, "Name column width").BoundingRectangle.X < was - 20);
+            return;
+        }
         var split = Get(w, "Name column width");
         var before = split.BoundingRectangle.X;
         void Drag(int dx) { var r = Get(w, "Name column width").BoundingRectangle; Mouse.Drag(new(r.X + r.Width / 2, r.Y + r.Height / 2), new(r.X + r.Width / 2 + dx, r.Y + r.Height / 2)); Wait.UntilInputIsProcessed(); }
@@ -335,7 +348,12 @@ public sealed class AppTests : IDisposable
         Type(w, "Search", "");
         Assert.Equal(21, Saved().Bookmarks.Count);
 
-        void Ask() { w.Focus(); Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.KEY_L); }
+        void Ask()
+        {
+            if (!Quiet) { w.Focus(); Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.KEY_L); }
+            else if (Find(w, "Hide private folders", ControlType.Button) is { } hide) hide.Patterns.Invoke.Pattern.Invoke();
+            else { Press(w, "Settings"); Press(w, "Show"); }
+        }
         Ask();
         d = Dialog("Private folders");
         Type(d, "Password", "wrong");

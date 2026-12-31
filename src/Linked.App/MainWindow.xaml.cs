@@ -100,7 +100,7 @@ public partial class MainWindow : Window
         if (_folder is not null && !Lib.Folders.Contains(_folder)) _folder = null;
         var tags = Lib.TagCounts();
         if (_tag is not null && !tags.Any(t => t.Tag == _tag)) _tag = null;
-        var onList = ListPage.IsVisible || !IsLoaded;
+        var onList = ListPage.Visibility == Visibility.Visible; // also right while the window is hidden near the clock
         var perFolder = Lib.State.Bookmarks.Values.CountBy(b => b.Folder).ToDictionary();
         FolderList.Update(Lib.Folders.Select(f => new SideItem("folder", f, perFolder.GetValueOrDefault(f), onList && f == _folder ? "on" : "", Lib.State.IsPrivate(f))).ToList());
         TagList.Update(tags.Select(t => new SideItem("tag", t.Tag, t.Count, onList && t.Tag == _tag ? "on" : "")).ToList());
@@ -146,7 +146,7 @@ public partial class MainWindow : Window
     private void Status()
     {
         var shown = List.Items.Count;
-        StatusLeft.Text = !ListPage.IsVisible && IsLoaded ? "" : (shown == Lib.Count ? Library.Many(shown) : $"Showing {shown:N0} of {Lib.Count:N0}")
+        StatusLeft.Text = ListPage.Visibility != Visibility.Visible ? "" : (shown == Lib.Count ? Library.Many(shown) : $"Showing {shown:N0} of {Lib.Count:N0}")
             + (_folder is not null ? $"     Folder: {_folder}" : "") + (_tag is not null ? $"     Tag: {_tag}" : "") + (_days is not null ? $"     Added: {Dates.First(d => d.Days == _days).Name}" : "");
         HideButton.Show(Lib.HasOpenPrivate);
         StatusRight.Text = _backupProblem is not null ? "Backup failed: " + _backupProblem : _s.LastBackup is { } t ? "Last backup: " + When(t) : "No backup yet";
