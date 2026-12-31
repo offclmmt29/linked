@@ -355,4 +355,192 @@ public sealed class CoreTests : IDisposable
         Assert.True(t.ElapsedMilliseconds < 2000, $"{t.ElapsedMilliseconds} ms");
         DiskMatches();
     }
+
+    // ---- private folders ----
+
+    private bool OnDisk(string text)
+    {
+        using var f = new FileStream(_db.Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+        var all = new byte[f.Length];
+        f.ReadExactly(all);
+        return all.AsSpan().IndexOf(Encoding.UTF8.GetBytes(text)) >= 0;
+    }
+
+    private void Secrets()
+    {
+        _lib.Add(B("Plain", "https://plain.com", "Work"));
+        _lib.AddMany([B("Zebra title", "https://zebra-secret.com", "Zebras", "stripes"), B("Zebra two", "https://zebra-two.com", "Zebras")]);
+        _lib.Update(_lib.State.Bookmarks.Values.Single(b => b.Title == "Zebra title") with { Notes = "zebra note" });
+    }
+
+    [Fact]
+    public void Private_folder_leaves_no_readable_trace_and_comes_back_whole()
+    {
+        Secrets();
+        var before = _lib.State.Bookmarks.Values.Single(b => b.Title == "Zebra title");
+        Assert.True(OnDisk("zebra-secret"));
+        _lib.MakePrivate("Zebras", "open sesame");
+        Assert.Equal(1, _lib.Count);
+        Assert.DoesNotContain("Zebras", _lib.Folders);
+        Assert.Empty(_lib.TagCounts());
+        Assert.Null(_lib.FindByUrl("https://zebra-secret.com"));
+        Assert.False(_lib.CanUndo);
+        foreach (var t in new[] { "zebra", "Zebra", "stripes", "sesame" }) Assert.False(OnDisk(t), t);
+        DiskMatches();
+
+        Assert.Empty(_lib.ShowPrivate("Open sesame"));
+        Assert.Equal(["Zebras"], _lib.ShowPrivate("open sesame"));
+        var after = _lib.State.Bookmarks.Values.Single(b => b.Title == "Zebra title");
+        Assert.Equal((before.Url, before.Notes, before.Added, before.Folder), (after.Url, after.Notes, after.Added, after.Folder));
+        Assert.Equal(before.Tags.AsEnumerable(), after.Tags.AsEnumerable());
+        Assert.Equal((3, 1), (_lib.Count, _lib.PublicCount));
+        Assert.False(OnDisk("zebra"));
+        Assert.False(_lib.CanUndo);
+    }
+
+    [Fact]
+    public void Changes_inside_a_private_folder_are_kept_locked_and_can_be_undone()
+    {
+        Secrets();
+        _lib.MakePrivate("Zebras", "1234");
+        _lib.ShowPrivate("1234");
+        _lib.Add(B("Zebra three", "https://zebra-three.com", "Zebras"));
+        _lib.Move([_lib.State.Bookmarks.Values.Single(b => b.Title == "Plain").Id], "Zebras");
+        Assert.False(OnDisk("plain.com"));
+        _lib.Undo();
+        Assert.True(OnDisk("plain.com"));
+        _lib.RenameFolder("Zebras", "Stripy");
+        Assert.False(OnDisk("Stripy"));
+        _lib.Delete([_lib.State.Bookmarks.Values.Single(b => b.Title == "Zebra two").Id]);
+        _lib.HidePrivate();
+        using (var again = new Database(_db.Path))
+        {
+            var l = new Library(again);
+            Assert.Equal(1, l.Count);
+            Assert.Equal(["Stripy"], l.ShowPrivate("1234"));
+            Assert.Equal(["Plain", "Zebra three", "Zebra title"], l.State.Bookmarks.Values.Select(b => b.Title).Order());
+        }
+        _lib.ShowPrivate("1234");
+        _lib.DeleteFolder("Stripy", null);
+        Assert.Empty(_db.Hidden());
+        _lib.Undo();
+        Assert.Single(_db.Hidden());
+        _lib.HidePrivate();
+        Assert.Equal(1, _lib.Count);
+        Assert.Equal(["Stripy"], _lib.ShowPrivate("1234"));
+        Assert.Equal(3, _lib.Count);
+    }
+
+    [Fact]
+    public void Stop_hiding_makes_it_normal_and_undo_locks_it_again()
+    {
+        Secrets();
+        _lib.MakePrivate("Zebras", "1234");
+        _lib.ShowPrivate("1234");
+        _lib.StopHiding("Zebras");
+        Assert.Empty(_db.Hidden());
+        DiskMatches();
+        _lib.Undo();
+        Assert.False(OnDisk("zebra"));
+        Assert.Single(_db.Hidden());
+        _lib.StopHiding("Zebras");
+        _lib.HidePrivate();
+        Assert.Equal(3, _lib.Count);
+        DiskMatches();
+    }
+
+    [Fact]
+    public void Undoing_an_older_change_can_never_drop_a_private_folder()
+    {
+        Secrets();
+        _lib.MakePrivate("Zebras", "1234");
+        _lib.Add(B("Later", "https://later.com"));
+        _lib.ShowPrivate("1234");
+        Assert.False(_lib.Undo());
+        Assert.Single(_db.Hidden());
+        _lib.Add(B("Even later", "https://later2.com"));
+        _lib.HidePrivate();
+        Assert.False(_lib.Undo());
+        Assert.Equal(["Zebras"], _lib.ShowPrivate("1234"));
+    }
+
+    [Fact]
+    public void Private_folders_have_their_own_passwords_and_names_can_clash()
+    {
+        Secrets();
+        _lib.Add(B("Lion", "https://lion.com", "Lions"));
+        _lib.MakePrivate("Zebras", "1234");
+        _lib.MakePrivate("Lions", "5678");
+        Assert.Equal(["Lions"], _lib.ShowPrivate("5678"));
+        _lib.AddFolder("zebras");
+        Assert.Equal(["Zebras 2"], _lib.ShowPrivate("1234"));
+        Assert.Equal(4, _lib.Count);
+        Assert.Throws<ArgumentException>(() => _lib.MakePrivate("Work", "123"));
+        Assert.Throws<ArgumentException>(() => _lib.MakePrivate("Lions", "12345"));
+        foreach (var f in _lib.Folders.Where(f => !_lib.State.IsPrivate(f) && f != "Work").ToList()) _lib.DeleteFolder(f, null);
+        Assert.False(_lib.CanLose("Work"));
+        Assert.True(_lib.CanLose("Lions"));
+        Assert.Throws<InvalidOperationException>(() => _lib.MakePrivate("Work", "12345"));
+        Assert.Throws<InvalidOperationException>(() => _lib.DeleteFolder("Work", "Lions"));
+    }
+
+    [Fact]
+    public void Backups_keep_private_folders_locked_and_restoring_never_loses_them()
+    {
+        var backups = new Backups(_db, () => File_("b"), File_("settings.json"));
+        Secrets();
+        _lib.MakePrivate("Zebras", "1234");
+        _lib.ShowPrivate("1234");
+        var path = backups.Create(_lib.PublicCount);
+        _lib.Add(B("Zebra three", "https://zebra-three.com", "Zebras"));
+        var (state, hidden) = Backups.ReadAll(path);
+        Assert.Single(hidden);
+        Assert.Equal("Plain", Assert.Single(state.Bookmarks.Values).Title);
+
+        _lib.Replace(state, "Restored", hidden); // the newer private folder stays
+        Assert.Equal(1, _lib.Count);
+        Assert.Equal(["Zebras"], _lib.ShowPrivate("1234"));
+        Assert.Equal(4, _lib.Count);
+
+        using var other = new Database(File_("other.db")); // as on a new PC
+        var l = new Library(other);
+        l.Replace(state, "Restored", hidden);
+        Assert.Equal(["Zebras"], l.ShowPrivate("1234"));
+        Assert.Equal(3, l.Count);
+    }
+
+    [Fact]
+    public void A_file_from_an_older_version_opens_with_everything_in_it()
+    {
+        var old = File_("old.db");
+        using (var con = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={old};Pooling=False"))
+        {
+            con.Open();
+            using var c = con.CreateCommand();
+            c.CommandText = """
+                CREATE TABLE folders(name TEXT PRIMARY KEY, position INTEGER NOT NULL);
+                CREATE TABLE bookmarks(id INTEGER PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, folder TEXT NOT NULL, tags TEXT NOT NULL, notes TEXT NOT NULL, added TEXT NOT NULL, needs_title INTEGER NOT NULL);
+                INSERT INTO folders VALUES('B',0),('A',1);
+                INSERT INTO bookmarks VALUES(7,'T','https://t.com','A','["x","y"]','n','2026-12-01T10:00:00.0000000Z',0);
+                PRAGMA user_version=1;
+                """;
+            c.ExecuteNonQuery();
+        }
+        var before = Shape(Database.ReadFile(old));
+        using var db = new Database(old);
+        var l = new Library(db);
+        Assert.Equal(before, Shape(l.State));
+        Assert.Equal(["B", "A"], l.Folders);
+        l.MakePrivate("A", "1234");
+        Assert.Equal(["A"], l.ShowPrivate("1234"));
+    }
+
+    [Fact]
+    public void Bookmarks_can_be_filtered_and_sorted_by_date_added()
+    {
+        var now = DateTime.UtcNow;
+        _lib.AddMany([B("Old", "https://old.com") with { Added = now.AddDays(-40) }, B("New", "https://new.com") with { Added = now }, B("Week", "https://week.com") with { Added = now.AddDays(-5) }]);
+        Assert.Equal(["New", "Week", "Old"], Search.Run(_lib.State, new(Sort: SortBy.Added, Descending: true)).Select(b => b.Title));
+        Assert.Equal(["New", "Week"], Search.Run(_lib.State, new(Since: now.AddDays(-6))).Select(b => b.Title));
+    }
 }

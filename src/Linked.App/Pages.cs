@@ -416,11 +416,12 @@ public sealed class ExportPage : PageBase
 
     private void Restore(BackupInfo b)
     {
-        var d = new ConfirmDialog("Restore this backup?", $"Your library ({Library.Many(S.Library.Count)}) will be replaced with the backup from {MainWindow.When(b.When)} ({Library.Many(b.Count)}). You can undo this right after.", "Restore", "Primary") { Owner = Main };
+        var d = new ConfirmDialog("Restore this backup?", $"Your library ({Library.Many(S.Library.PublicCount)}) will be replaced with the backup from {MainWindow.When(b.When)} ({Library.Many(b.Count)}). You can undo this right after.", "Restore", "Primary") { Owner = Main };
         if (d.ShowDialog() != true) return;
         try
         {
-            S.Library.Replace(Backups.Read(b.Path), $"Restored {Library.Many(b.Count)}");
+            var (state, hidden) = Backups.ReadAll(b.Path);
+            S.Library.Replace(state, $"Restored {Library.Many(b.Count)}", hidden);
             Draw();
             Main.Did();
         }
@@ -467,6 +468,7 @@ public sealed class SettingsPage : PageBase
             if (App.Current.HotkeyFailed) note.Foreground = Ui.Solid("#FFD079");
             Put(Line("Shortcut keys", note, Button("Try it", App.Current.QuickAdd), Pick(["Ctrl + Alt + B", "Ctrl + Alt + S", "Ctrl + Shift + F9"], c.QuickAddKeys, k => { S.Change(S.Settings with { QuickAddKeys = k }); Draw(); })));
         }
+        Put(Line("Private folders", $"Right-click a folder and choose Make private. Press {MainWindow.PrivateKeys} to show or hide private folders. They also hide when you close the window.", Button(S.Library.HasOpenPrivate ? "Hide" : "Show", Main.TogglePrivate)));
         var browsers = Enum.GetValues<OpenWith>().Where(b => Session.IsInstalled(b) || b == c.OpenWith).ToList();
         static string Label(OpenWith b) => b switch { OpenWith.Edge => "Microsoft Edge", OpenWith.Chrome => "Google Chrome", OpenWith.Firefox => "Firefox", OpenWith.Brave => "Brave", _ => "System default" };
         Put(Line("Open links in", "Which browser opens your bookmarks", Pick([.. browsers.Select(Label)], Label(c.OpenWith), v => S.Change(S.Settings with { OpenWith = browsers.First(b => Label(b) == v) }))));

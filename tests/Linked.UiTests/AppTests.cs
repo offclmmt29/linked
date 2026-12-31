@@ -248,6 +248,138 @@ public sealed class AppTests : IDisposable
         Shot("12-folder");
     }
 
+    private void Pick(string entry)
+    {
+        var m = Retry.WhileNull(() => _ui.GetDesktop().FindFirstDescendant(c => c.ByName(entry).And(c.ByControlType(ControlType.MenuItem))), TimeSpan.FromSeconds(8)).Result!;
+        if (m.Patterns.Invoke.IsSupported) m.Patterns.Invoke.Pattern.Invoke(); else m.Click();
+        Wait.UntilInputIsProcessed();
+    }
+
+    private static string FirstRow(AutomationElement w) => w.FindFirstDescendant(c => c.ByControlType(ControlType.DataItem))?.Name ?? "";
+
+    [Fact]
+    public void Date_column_filter_and_name_width()
+    {
+        using (var db = new Database(Path.Combine(_data, "bookmarks.db")))
+        {
+            var lib = new Library(db);
+            Bookmark Old(string t, int days) => new() { Title = t, Url = $"https://{t}.com", Folder = "Work", Added = DateTime.UtcNow.AddDays(-days) };
+            lib.AddMany([Old("Apple", 60), Old("Banana", 3), Old("Cherry", 0), Old("Damson", 20), Old("Elder", 1)]);
+        }
+        var w = Start();
+        Until(() => FirstRow(w) == "Apple");
+        Get(w, "Added", ControlType.HeaderItem).Click();
+        Until(() => FirstRow(w) == "Cherry");
+        Get(w, "Today");
+        Get(w, "Yesterday");
+        Shot("23-newest-first");
+        Get(w, "Added", ControlType.HeaderItem).Click();
+        Until(() => FirstRow(w) == "Apple");
+        Get(w, "Filter by date added").Click();
+        Shot("24-date-filter");
+        Pick("Last 7 days");
+        Until(() => Id(w, "Status").StartsWith("Showing 3 of 5"));
+        Until(() => FirstRow(w) == "Cherry");
+        Press(w, "Folder Shopping");
+        Get(w, "Nothing here was added in the last 7 days.");
+        Shot("25-no-recent");
+        Press(w, "Show any date");
+        Get(w, "This view has no bookmarks.");
+        Press(w, "Show all bookmarks");
+        Until(() => Id(w, "Status") == "5 bookmarks" || Id(w, "Status").StartsWith("5 bookmarks"));
+
+        var split = Get(w, "Name column width");
+        var before = split.BoundingRectangle.X;
+        void Drag(int dx) { var r = Get(w, "Name column width").BoundingRectangle; Mouse.Drag(new(r.X + r.Width / 2, r.Y + r.Height / 2), new(r.X + r.Width / 2 + dx, r.Y + r.Height / 2)); Wait.UntilInputIsProcessed(); }
+        Drag(-80);
+        Until(() => Math.Abs(Get(w, "Name column width").BoundingRectangle.X - (before - 80)) <= 4);
+        Shot("26-name-narrower");
+        Until(() => Settings.Load(Path.Combine(_data, "settings.json")).NameWidth is > 0);
+        Kill();
+        w = Start();
+        Until(() => Math.Abs(Get(w, "Name column width").BoundingRectangle.X - (before - 80)) <= 4);
+        Drag(700);
+        Shot("27-name-widest");
+        Get(w, "Filter by date added");
+        Get(w, "Name column width").DoubleClick();
+        Until(() => Math.Abs(Get(w, "Name column width").BoundingRectangle.X - before) <= 4);
+        Assert.Null(Settings.Load(Path.Combine(_data, "settings.json")).NameWidth);
+    }
+
+    [Fact]
+    public void Private_folder_hides_and_opens_with_its_password()
+    {
+        Seed();
+        var w = Start();
+        Press(w, "Options for Folder Reading");
+        Shot("28-folder-menu");
+        Pick("Make private");
+        var d = Dialog("Make folder private");
+        Shot("29-make-private");
+        Type(d, "Password", "abc");
+        Press(d, "Hide folder");
+        Until(() => Id(d, "Problem").Contains("at least 4"));
+        Type(d, "Password", "secret1");
+        Type(d, "Type it again", "secret2");
+        Press(d, "Hide folder");
+        Until(() => Id(d, "Problem").Contains("don't match"));
+        Shot("30-passwords-differ");
+        Type(d, "Type it again", "secret1");
+        Press(d, "Hide folder");
+        Until(() => Id(w, "Status").StartsWith("21 bookmarks"));
+        Assert.Null(Find(w, "Folder Reading"));
+        Assert.Null(Find(w, "Tag essays"));
+        Shot("31-hidden");
+        Type(w, "Search", "Aeon");
+        Get(w, "Nothing found");
+        Type(w, "Search", "");
+        Assert.Equal(21, Saved().Bookmarks.Count);
+
+        void Ask() { w.Focus(); Keys(VirtualKeyShort.CONTROL, VirtualKeyShort.SHIFT, VirtualKeyShort.KEY_L); }
+        Ask();
+        d = Dialog("Private folders");
+        Type(d, "Password", "wrong");
+        Press(d, "Show");
+        Until(() => Id(d, "Problem").Contains("doesn't open anything"));
+        Shot("32-wrong-password");
+        Type(d, "Password", "secret1");
+        Press(d, "Show");
+        Until(() => Id(w, "Status").StartsWith("Showing 3 of 24"));
+        Shot("33-private-open");
+        Assert.Equal(21, Saved().Bookmarks.Count);
+        Ask();
+        Until(() => Id(w, "Status").StartsWith("21 bookmarks"));
+
+        // closing the window hides it too
+        Ask();
+        d = Dialog("Private folders");
+        Type(d, "Password", "secret1");
+        Press(d, "Show");
+        Get(w, "Hide private folders");
+        w.Close();
+        Until(() => _app!.GetAllTopLevelWindows(_ui).All(x => !x.Title.StartsWith("Linked v")));
+        var info = new System.Diagnostics.ProcessStartInfo(Exe) { UseShellExecute = false };
+        info.Environment["LINKED_DATA"] = _data;
+        using (var second = System.Diagnostics.Process.Start(info)!) second.WaitForExit(15000);
+        Until(() => (w = _app!.GetAllTopLevelWindows(_ui).First(x => x.Title.StartsWith("Linked v"))) is not null);
+        Until(() => Id(w, "Status").StartsWith("21 bookmarks"));
+
+        // after a restart, through Settings, then back to a normal folder
+        Kill();
+        w = Start();
+        Until(() => Id(w, "Status").StartsWith("21 bookmarks"));
+        Press(w, "Settings");
+        Shot("34-settings-private");
+        Press(w, "Show");
+        d = Dialog("Private folders");
+        Type(d, "Password", "secret1");
+        Press(d, "Show");
+        Press(w, "Options for Folder Reading");
+        Shot("35-private-menu");
+        Pick("Stop hiding");
+        Until(() => Saved().Bookmarks.Count == 24);
+    }
+
     [Fact]
     public void Paste_import_export_backup_and_settings()
     {

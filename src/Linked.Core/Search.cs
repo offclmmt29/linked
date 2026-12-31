@@ -2,7 +2,7 @@ namespace Linked.Core;
 
 public enum SortBy { Title, Url, Folder, Added }
 
-public sealed record Query(string Text = "", string? Folder = null, string? Tag = null, SortBy Sort = SortBy.Title, bool Descending = false);
+public sealed record Query(string Text = "", string? Folder = null, string? Tag = null, SortBy Sort = SortBy.Title, bool Descending = false, DateTime? Since = null);
 
 public static class Search
 {
@@ -10,7 +10,7 @@ public static class Search
     public static List<Bookmark> Run(LibraryState state, Query q)
     {
         var words = q.Text.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var list = state.Bookmarks.Values.Where(b => (q.Folder is null || b.Folder == q.Folder) && (q.Tag is null || b.Tags.Contains(q.Tag)) && words.All(w => Has(b, w))).ToList();
+        var list = state.Bookmarks.Values.Where(b => (q.Folder is null || b.Folder == q.Folder) && (q.Tag is null || b.Tags.Contains(q.Tag)) && (q.Since is null || b.Added.ToUniversalTime() >= q.Since.Value.ToUniversalTime()) && words.All(w => Has(b, w))).ToList();
         var by = StringComparer.CurrentCultureIgnoreCase;
         list.Sort((a, b) =>
         {

@@ -8,7 +8,7 @@
     <DataTemplate x:Key="SideRow">
       <Grid x:Name="Row" Background="Transparent">
         <Button Style="{StaticResource Nav}" Tag="{Binding State}" Click="Side_Click" AutomationProperties.Name="{Binding Label}">
-          <DockPanel><l:Icon Kind="{Binding Kind}" Margin="0,0,10,0"/><TextBlock x:Name="N" DockPanel.Dock="Right" Text="{Binding Count}" FontSize="12" Foreground="{StaticResource Mute}" VerticalAlignment="Center" Margin="6,0,4,0"/><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/></DockPanel>
+          <DockPanel><l:Icon Kind="{Binding IconKind}" Margin="0,0,10,0"/><TextBlock x:Name="N" DockPanel.Dock="Right" Text="{Binding Count}" FontSize="12" Foreground="{StaticResource Mute}" VerticalAlignment="Center" Margin="6,0,4,0"/><TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/></DockPanel>
         </Button>
         <Button x:Name="More" Style="{StaticResource IconButton}" HorizontalAlignment="Right" Margin="0,0,4,1" Opacity="0" Click="SideMenu_Click" AutomationProperties.Name="{Binding MenuLabel}"><l:Icon Kind="dots"/></Button>
       </Grid>
@@ -17,6 +17,15 @@
         <Trigger SourceName="More" Property="IsKeyboardFocused" Value="True"><Setter TargetName="More" Property="Opacity" Value="1"/><Setter TargetName="N" Property="Visibility" Value="Hidden"/></Trigger>
       </DataTemplate.Triggers>
     </DataTemplate>
+    <Style x:Key="Splitter" TargetType="Thumb">
+      <Setter Property="Width" Value="11"/><Setter Property="Cursor" Value="SizeWE"/><Setter Property="Focusable" Value="True"/><Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+      <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="Thumb"><Grid Background="Transparent"><Border x:Name="L" Width="1" Background="{StaticResource Line}" Margin="0,7"/></Grid>
+        <ControlTemplate.Triggers>
+          <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="L" Property="Background" Value="{StaticResource Accent}"/><Setter TargetName="L" Property="Width" Value="3"/></Trigger>
+          <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="L" Property="Background" Value="{StaticResource Accent}"/></Trigger>
+          <Trigger Property="IsDragging" Value="True"><Setter TargetName="L" Property="Background" Value="{StaticResource Accent}"/><Setter TargetName="L" Property="Width" Value="3"/></Trigger>
+        </ControlTemplate.Triggers></ControlTemplate></Setter.Value></Setter>
+    </Style>
     <Style x:Key="Head" TargetType="GridViewColumnHeader">
       <Setter Property="Foreground" Value="{StaticResource Mute}"/><Setter Property="FontSize" Value="12"/><Setter Property="Cursor" Value="Hand"/>
       <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="GridViewColumnHeader"><Border Background="Transparent" Padding="6,8"><ContentPresenter VerticalAlignment="Center"/></Border></ControlTemplate></Setter.Value></Setter>
@@ -53,7 +62,7 @@
 
     <DockPanel Grid.Column="1">
       <Border DockPanel.Dock="Bottom" Background="{StaticResource Bar}" BorderBrush="{StaticResource Line}" BorderThickness="0,1,0,0" Padding="14,5">
-        <DockPanel><TextBlock x:Name="StatusRight" DockPanel.Dock="Right" Style="{StaticResource Small}"/><TextBlock x:Name="StatusLeft" Style="{StaticResource Small}" AutomationProperties.AutomationId="Status"/></DockPanel>
+        <DockPanel><TextBlock x:Name="StatusRight" DockPanel.Dock="Right" Style="{StaticResource Small}"/><Button x:Name="HideButton" DockPanel.Dock="Right" Style="{StaticResource LinkButton}" FontSize="12" FontWeight="Normal" Padding="6,0" Margin="0,-3,14,-3" Click="HidePrivate_Click" AutomationProperties.Name="Hide private folders"><StackPanel Orientation="Horizontal"><l:Icon Kind="lock" Size="13" Margin="0,0,6,0"/><TextBlock Text="Hide private folders"/></StackPanel></Button><TextBlock x:Name="StatusLeft" Style="{StaticResource Small}" AutomationProperties.AutomationId="Status"/></DockPanel>
       </Border>
       <Grid>
         <DockPanel x:Name="ListPage">
@@ -111,11 +120,15 @@
                     <GridViewColumn.CellTemplate><DataTemplate><CheckBox Margin="8,0,0,0" IsChecked="{Binding IsSelected, RelativeSource={RelativeSource AncestorType=ListViewItem}}" Focusable="False" AutomationProperties.Name="{Binding SelectLabel}"/></DataTemplate></GridViewColumn.CellTemplate>
                   </GridViewColumn>
                   <GridViewColumn x:Name="ColTitle">
-                    <GridViewColumn.Header><GridViewColumnHeader Tag="Title" Content="Title"/></GridViewColumn.Header>
+                    <GridViewColumn.Header>
+                      <GridViewColumnHeader Tag="Title" Content="Title">
+                        <GridViewColumnHeader.Template><ControlTemplate TargetType="GridViewColumnHeader"><Grid Background="Transparent"><ContentPresenter VerticalAlignment="Center" Margin="6,8,14,8"/>
+                          <Thumb x:Name="NameSplit" Style="{StaticResource Splitter}" HorizontalAlignment="Right" ToolTip="Drag to resize. Double-click to reset." DragDelta="Name_Drag" DragCompleted="Name_Dragged" MouseDoubleClick="Name_Reset" KeyDown="Name_Key" AutomationProperties.Name="Name column width"/></Grid></ControlTemplate></GridViewColumnHeader.Template>
+                      </GridViewColumnHeader>
+                    </GridViewColumn.Header>
                     <GridViewColumn.CellTemplate>
                       <DataTemplate>
-                        <DockPanel><Border Width="18" Height="18" CornerRadius="5" Background="{Binding Color}" Margin="0,0,9,0"><TextBlock Text="{Binding Letter}" FontSize="10" FontWeight="Bold" Foreground="Black" HorizontalAlignment="Center" VerticalAlignment="Center"/></Border>
-                          <TextBlock l:Ui.Text="{Binding Title}" l:Ui.Find="{Binding Find}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DockPanel>
+                        <TextBlock l:Ui.Text="{Binding Title}" l:Ui.Find="{Binding Find}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
                       </DataTemplate>
                     </GridViewColumn.CellTemplate>
                   </GridViewColumn>
@@ -138,6 +151,15 @@
                   <GridViewColumn x:Name="ColFolder">
                     <GridViewColumn.Header><GridViewColumnHeader Tag="Folder" Content="Folder"/></GridViewColumn.Header>
                     <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Folder}" FontSize="13" Foreground="{StaticResource Sub}" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.CellTemplate>
+                  </GridViewColumn>
+                  <GridViewColumn x:Name="ColAdded">
+                    <GridViewColumn.Header>
+                      <GridViewColumnHeader Tag="Added" AutomationProperties.Name="Added">
+                        <StackPanel Orientation="Horizontal"><TextBlock x:Name="AddedText" Text="Added" VerticalAlignment="Center"/>
+                          <Button x:Name="DateFilter" Style="{StaticResource IconButton}" Width="24" Height="20" Margin="4,-3,0,-3" Click="DateFilter_Click" ToolTip="Filter by date added" AutomationProperties.Name="Filter by date added"><l:Icon Kind="filter" Size="13"/></Button></StackPanel>
+                      </GridViewColumnHeader>
+                    </GridViewColumn.Header>
+                    <GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Added}" FontSize="13" Foreground="{StaticResource Sub}" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.CellTemplate>
                   </GridViewColumn>
                   <GridViewColumn Width="72">
                     <GridViewColumn.CellTemplate>
@@ -163,7 +185,7 @@
               <StackPanel x:Name="EmptyFirst" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0">
                 <Button Style="{StaticResource Primary}" Content="Add bookmark" Click="Add_Click" Margin="0,0,8,0"/><Button Content="Import from browser" Click="EmptyImport_Click"/>
               </StackPanel>
-              <Button x:Name="EmptyAll" Content="Show all bookmarks" HorizontalAlignment="Center" Margin="0,16,0,0" Click="All_Click"/>
+              <StackPanel x:Name="EmptyAll" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,16,0,0"><Button x:Name="EmptyDate" Content="Show any date" Margin="0,0,8,0" Click="AnyDate_Click"/><Button Content="Show all bookmarks" Click="All_Click"/></StackPanel>
             </StackPanel>
           </Grid>
         </DockPanel>

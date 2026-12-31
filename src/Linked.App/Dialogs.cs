@@ -44,6 +44,23 @@ public abstract class DialogWindow : Window
         return b;
     }
 
+    protected static PasswordBox Secret(string name)
+    {
+        var b = new PasswordBox { MaxLength = 200 };
+        AutomationProperties.SetName(b, name);
+        return b;
+    }
+
+    protected TextBlock Problem()
+    {
+        var t = Text("", "Small");
+        t.Foreground = Ui.Solid("#FFD079");
+        t.Margin = new(0, 6, 0, 0);
+        AutomationProperties.SetAutomationId(t, "Problem");
+        t.Show(false);
+        return t;
+    }
+
     protected ComboBox Folders(IEnumerable<string> all, string? now, string name = "Folder")
     {
         var c = new ComboBox { ItemsSource = all.ToList(), HorizontalAlignment = HorizontalAlignment.Stretch };
@@ -103,6 +120,59 @@ public sealed class NameDialog : DialogWindow
             DialogResult = true;
         });
         Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
+    }
+}
+
+public sealed class PrivateDialog : DialogWindow
+{
+    public string Password { get; private set; } = "";
+
+    public PrivateDialog(string name, int count) : base("Make folder private", 440)
+    {
+        Put(Text($"\"{name}\"{(count > 0 ? $" and its {Library.Many(count)}" : "")} will be hidden everywhere: the folder list, All bookmarks, search and tags.")).Margin = new(0, 12, 0, 0);
+        Label("Password");
+        var one = Put(Secret("Password"));
+        Label("Type it again");
+        var two = Put(Secret("Type it again"));
+        var wrong = Put(Problem());
+        var warn = Text("");
+        warn.Foreground = Ui.Solid("#FFE2A0");
+        warn.FontSize = 13;
+        warn.Inlines.Add(new System.Windows.Documents.Run("Keep this password somewhere safe.") { FontWeight = FontWeights.SemiBold });
+        warn.Inlines.Add(" If you forget it, nobody can get these bookmarks back. Backups made before now still show them without a password.");
+        Put(new Border { Style = (Style)FindResource("WarnBox"), Margin = new(0, 14, 0, 0), Padding = new(12, 8, 12, 8), Child = warn });
+        Put(Text($"To see the folder again, press {MainWindow.PrivateKeys} and type the password.", "Small")).Margin = new(0, 10, 0, 0);
+        Buttons("Hide folder", "Primary", () =>
+        {
+            var shortOne = one.Password.Length < Library.ShortestPassword;
+            wrong.Text = shortOne ? $"Use at least {Library.ShortestPassword} characters." : one.Password != two.Password ? "The two passwords don't match." : "";
+            wrong.Show(wrong.Text.Length > 0);
+            if (wrong.Text.Length > 0) { (shortOne ? one : two).Focus(); return; }
+            Password = one.Password;
+            DialogResult = true;
+        });
+        Loaded += (_, _) => one.Focus();
+    }
+}
+
+public sealed class UnlockDialog : DialogWindow
+{
+    public UnlockDialog(Func<string, bool> open) : base("Private folders", 380)
+    {
+        Label("Password");
+        var box = Put(Secret("Password"));
+        var wrong = Put(Problem());
+        Buttons("Show", "Primary", () =>
+        {
+            Mouse.OverrideCursor = Cursors.Wait;
+            try { if (box.Password.Length > 0 && open(box.Password)) { DialogResult = true; return; } }
+            finally { Mouse.OverrideCursor = null; }
+            wrong.Text = "That password doesn't open anything."; // never says whether there is something to open
+            wrong.Show(true);
+            box.Clear();
+            box.Focus();
+        });
+        Loaded += (_, _) => box.Focus();
     }
 }
 

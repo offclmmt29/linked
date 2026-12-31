@@ -68,7 +68,7 @@ public sealed class Library
             if (!Has(folders, f)) folders = folders.Add(f);
         // spelling of an existing folder wins, so "news" joins "News"
         added = [.. added.Select(b => b with { Folder = folders.First(f => Same(f, b.Folder)) })];
-        Commit(new(State.Bookmarks.AddRange(added.Select(b => KeyValuePair.Create(b.Id, b))), folders), what ?? $"Added {Many(added.Count)}");
+        Commit(State with { Bookmarks = State.Bookmarks.AddRange(added.Select(b => KeyValuePair.Create(b.Id, b))), Folders = folders }, what ?? $"Added {Many(added.Count)}");
         return added;
     }
 
@@ -133,18 +133,75 @@ public sealed class Library
     {
         name = Usable(name, old);
         if (name == old) return;
-        Commit(new(ChangeWhere(b => b.Folder == old, b => b with { Folder = name }), State.Folders.Replace(old, name)), $"Renamed to \"{name}\"");
+        Commit(new(ChangeWhere(b => b.Folder == old, b => b with { Folder = name }), State.Folders.Replace(old, name)) { Open = State.Open.ConvertAll(p => p.Name == old ? p with { Name = name } : p) }, $"Renamed to \"{name}\"");
     }
 
     /// <summary>Deletes a folder. Its bookmarks move to <paramref name="moveTo"/>, or are deleted too when that is null.</summary>
     public void DeleteFolder(string name, string? moveTo)
     {
-        if (State.Folders.Count < 2) throw new InvalidOperationException("The last folder can't be deleted.");
+        if (!CanLose(name)) throw new InvalidOperationException("The last folder can't be deleted.");
         if (moveTo is not null && (moveTo == name || !State.Folders.Contains(moveTo))) throw new ArgumentException("Pick another folder.", nameof(moveTo));
         var items = moveTo is null
             ? State.Bookmarks.RemoveRange(State.Bookmarks.Values.Where(b => b.Folder == name).Select(b => b.Id))
             : ChangeWhere(b => b.Folder == name, b => b with { Folder = moveTo });
-        Commit(new(items, State.Folders.Remove(name)), $"Deleted folder \"{name}\"");
+        Commit(new(items, State.Folders.Remove(name)) { Open = State.Open.RemoveAll(p => p.Name == name) }, $"Deleted folder \"{name}\"");
+    }
+
+    /// <summary>At least one normal folder always has to stay.</summary>
+    public bool CanLose(string folder) => State.IsPrivate(folder) || State.Folders.Count(f => f != folder && !State.IsPrivate(f)) > 0;
+
+    // ---- private folders ----
+
+    public const int ShortestPassword = 4;
+    public bool HasOpenPrivate => !State.Open.IsEmpty;
+    /// <summary>How many bookmarks are not in a private folder.</summary>
+    public int PublicCount => State.Open.IsEmpty ? Count : State.Bookmarks.Values.Count(b => !State.IsPrivate(b.Folder));
+    public bool NothingSaved => PublicCount == 0 && _db.Hidden().Count == 0;
+
+    /// <summary>Locks a folder with a password and hides it. Without the password nobody can read it again.</summary>
+    public void MakePrivate(string folder, string password)
+    {
+        if (password.Length < ShortestPassword) throw new ArgumentException($"Use at least {ShortestPassword} characters.", nameof(password));
+        if (State.IsPrivate(folder) || !State.Folders.Contains(folder)) throw new ArgumentException("Pick a normal folder.", nameof(folder));
+        if (!CanLose(folder)) throw new InvalidOperationException("The last folder can't be private.");
+        Commit(State with { Open = State.Open.Add(PrivateFolder.Create(folder, password)) }, "");
+        HidePrivate();
+    }
+
+    /// <summary>Takes every private folder out of memory. They are already saved, locked, in the bookmarks file.</summary>
+    public void HidePrivate()
+    {
+        if (State.Open.IsEmpty) return;
+        Swap(new(State.Bookmarks.RemoveRange(State.Bookmarks.Values.Where(b => State.IsPrivate(b.Folder)).Select(b => b.Id)), State.Folders.RemoveAll(State.IsPrivate)));
+    }
+
+    /// <summary>Shows the private folders this password opens and gives their names.</summary>
+    public IReadOnlyList<string> ShowPrivate(string password)
+    {
+        List<string> shown = [];
+        var next = State;
+        foreach (var h in _db.Hidden())
+        {
+            if (State.Open.Any(p => p.Id == h.Id) || Vault.Open(h, password) is not var (folder, items)) continue;
+            // a normal folder may have taken the name meanwhile
+            var name = folder.Name;
+            for (var i = 2; Has(next.Folders, name); i++) name = $"{folder.Name} {i}";
+            next = new(next.Bookmarks.AddRange(items.Select(b => b with { Id = _nextId++, Folder = name }).Select(b => KeyValuePair.Create(b.Id, b))), next.Folders.Add(name)) { Open = next.Open.Add(folder with { Name = name }) };
+            shown.Add(name);
+        }
+        if (shown.Count > 0) Swap(next);
+        return shown;
+    }
+
+    /// <summary>Makes a private folder a normal one again.</summary>
+    public void StopHiding(string folder) => Commit(State with { Open = State.Open.RemoveAll(p => p.Name == folder) }, $"\"{folder}\" is a normal folder again");
+
+    /// <summary>Changes what is shown, not what is saved. Undo can't reach across this, or it would undo the hiding itself.</summary>
+    private void Swap(LibraryState next)
+    {
+        State = next;
+        (_undo, UndoText, _byUrl) = (null, null, null);
+        Changed?.Invoke();
     }
 
     // ---- tags ----
@@ -167,8 +224,10 @@ public sealed class Library
     // ---- whole library ----
 
     /// <summary>Replaces everything, for restoring a backup. This can be undone like any other change.</summary>
-    public void Replace(LibraryState state, string what)
+    public void Replace(LibraryState state, string what, IEnumerable<HiddenFolder>? hidden = null)
     {
+        HidePrivate(); // hidden folders are not part of what gets replaced
+        if (hidden is not null) _db.KeepHidden(hidden);
         Commit(state, what);
         _nextId = Math.Max(_nextId, state.Bookmarks.IsEmpty ? 1 : state.Bookmarks.Keys.Max() + 1);
     }

@@ -25,6 +25,8 @@ public sealed class Icon : FrameworkElement
         ["check"] = P("M3 8.5 L6 11.5 L13 4.5"),
         ["file"] = P("M4 2 H9 L12 5 V14 H4 Z M9 2 V5 H12"),
         ["dots"] = P("M3 8 H4 M7.5 8 H8.5 M12 8 H13"),
+        ["lock"] = P("M4.7 7 H11.3 A1.2 1.2 0 0 1 12.5 8.2 V12.3 A1.2 1.2 0 0 1 11.3 13.5 H4.7 A1.2 1.2 0 0 1 3.5 12.3 V8.2 A1.2 1.2 0 0 1 4.7 7 Z M5.5 7 V5 A2.5 2.5 0 0 1 10.5 5 V7"),
+        ["filter"] = P("M2.5 3.5 H13.5 L9.5 8.5 V12.5 L6.5 13.5 V8.5 Z"),
         ["close"] = P("M4 4 L12 12 M12 4 L4 12"),
     };
 

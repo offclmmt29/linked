@@ -58,7 +58,7 @@ public sealed class Session : IDisposable
 
     public string BackUpNow()
     {
-        var path = Backups.Create(Library.Count);
+        var path = Backups.Create(Library.PublicCount);
         ReadLastBackup();
         BackupsChanged?.Invoke();
         return path;
@@ -68,7 +68,7 @@ public sealed class Session : IDisposable
     public string? AutoBackup(bool closing = false)
     {
         // an empty library is skipped, so it can't push out good backups
-        if (!Settings.AutoBackup || Library.Count == 0 || !Core.Backups.IsDue(Settings.Frequency, LastBackup, DateTime.Now, closing)) return null;
+        if (!Settings.AutoBackup || Library.NothingSaved || !Core.Backups.IsDue(Settings.Frequency, LastBackup, DateTime.Now, closing)) return null;
         try
         {
             BackUpNow();

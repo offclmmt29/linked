@@ -13,15 +13,13 @@ namespace Linked.App;
 /// <summary>One line in the list.</summary>
 public sealed class Row(Bookmark b, string find)
 {
-    private static readonly Brush[] Colors = [.. Enumerable.Range(0, 24).Select(i => Hue(i * 15))];
     public Bookmark Bookmark => b;
     public long Id => b.Id;
     public string Title => b.Title;
     public string Url { get; } = Links.Display(b.Url);
     public string Folder => b.Folder;
     public string Find => find;
-    public string Letter { get; } = b.Title.FirstOrDefault(char.IsLetterOrDigit) is var c && c != 0 ? char.ToUpper(c).ToString() : "?";
-    public Brush Color { get; } = Colors[b.Title.Aggregate(7, (h, c) => (h * 31 + c) & 0xFFFFFF) % 24];
+    public string Added { get; } = Day(b.Added.ToLocalTime().Date);
     public IEnumerable<string> FirstTags => b.Tags.Take(2);
     public string MoreTags => b.Tags.Length > 2 ? $"+{b.Tags.Length - 2}" : "";
     public string AllTags => string.Join(", ", b.Tags);
@@ -29,17 +27,12 @@ public sealed class Row(Bookmark b, string find)
     public string OpenLabel => "Open " + b.Title;
     public string EditLabel => "Edit " + b.Title;
 
-    private static Brush Hue(double h)
-    {
-        double F(double n) { var k = (n + h / 30) % 12; return .68 - .21 * Math.Max(-1, Math.Min(Math.Min(k - 3, 9 - k), 1)); }
-        var s = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)(F(0) * 255), (byte)(F(8) * 255), (byte)(F(4) * 255)));
-        s.Freeze();
-        return s;
-    }
+    private static string Day(DateTime d) => d == DateTime.Today ? "Today" : d == DateTime.Today.AddDays(-1) ? "Yesterday" : d.ToString("MMM d, yyyy");
 }
 
-public sealed record SideItem(string Kind, string Name, int Count, string State)
+public sealed record SideItem(string Kind, string Name, int Count, string State, bool Private = false)
 {
+    public string IconKind => Private ? "lock" : Kind;
     public string Label => (Kind == "folder" ? "Folder " : "Tag ") + Name;
     public string MenuLabel => "Options for " + Label;
 }
@@ -79,6 +72,10 @@ public partial class MainWindow : Window
     private SortBy _sort = SortBy.Title;
     private bool _descending, _refreshing;
     private string? _backupProblem;
+    private int? _days; // how many days back the date filter reaches; 0 is today
+
+    private static readonly (int? Days, string Name)[] Dates = [(null, "Any time"), (0, "Today"), (6, "Last 7 days"), (29, "Last 30 days")];
+    public const string PrivateKeys = "Ctrl + Shift + L";
 
     private Library Lib => _s.Library;
 
@@ -105,7 +102,7 @@ public partial class MainWindow : Window
         if (_tag is not null && !tags.Any(t => t.Tag == _tag)) _tag = null;
         var onList = ListPage.IsVisible || !IsLoaded;
         var perFolder = Lib.State.Bookmarks.Values.CountBy(b => b.Folder).ToDictionary();
-        FolderList.Update(Lib.Folders.Select(f => new SideItem("folder", f, perFolder.GetValueOrDefault(f), onList && f == _folder ? "on" : "")).ToList());
+        FolderList.Update(Lib.Folders.Select(f => new SideItem("folder", f, perFolder.GetValueOrDefault(f), onList && f == _folder ? "on" : "", Lib.State.IsPrivate(f))).ToList());
         TagList.Update(tags.Select(t => new SideItem("tag", t.Tag, t.Count, onList && t.Tag == _tag ? "on" : "")).ToList());
         NoTags.Show(tags.Count == 0);
         AllCount.Text = Lib.Count.ToString("N0");
@@ -117,7 +114,7 @@ public partial class MainWindow : Window
     {
         var keep = Selected().ToHashSet();
         var find = SearchBox.Text.Trim();
-        var rows = Search.Run(Lib.State, new(find, _folder, _tag, _sort, _descending)).Select(b => new Row(b, find)).ToList();
+        var rows = Search.Run(Lib.State, new(find, _folder, _tag, _sort, _descending, _days is { } back ? DateTime.Today.AddDays(-back) : null)).Select(b => new Row(b, find)).ToList();
         _refreshing = true;
         List.ItemsSource = rows;
         foreach (var r in rows) if (keep.Contains(r.Id)) List.SelectedItems.Add(r);
@@ -129,12 +126,19 @@ public partial class MainWindow : Window
         EmptyIcon.Kind = none ? "bookmark" : "search";
         EmptyTitle.Text = none ? "No bookmarks yet" : "Nothing found";
         EmptyText.Text = none ? "Add your first link, or bring in everything from your browser with an HTML export."
-            : find.Length > 0 ? $"No bookmarks match \"{find}\"{(_folder ?? _tag) switch { null => "", _ => " in this view" }}." : "This view has no bookmarks.";
+            : find.Length > 0 ? $"No bookmarks match \"{find}\"{(_folder is null && _tag is null && _days is null ? "" : " in this view")}."
+            : _days is { } since ? $"Nothing here was added {(since == 0 ? "today" : "in the last " + (since + 1) + " days")}." : "This view has no bookmarks.";
+        EmptyDate.Show(_days is not null);
         EmptyFirst.Show(none);
         EmptyAll.Show(!none);
         ClearSearch.Show(find.Length > 0);
         foreach (var c in ((GridView)List.View).Columns)
-            if (c.Header is GridViewColumnHeader { Tag: string t } h) h.Content = (t == "Url" ? "URL" : t) + (t == _sort.ToString() ? _descending ? "  ▾" : "  ▴" : "");
+            if (c.Header is GridViewColumnHeader { Tag: string t } h)
+            {
+                var text = (t == "Url" ? "URL" : t) + (t == _sort.ToString() ? _descending ? "  ▾" : "  ▴" : "");
+                if (t == "Added") AddedText.Text = text; else h.Content = text;
+            }
+        DateFilter.Foreground = (Brush)FindResource(_days is null ? "Mute" : "Accent");
         SelectionChanged();
         Status();
     }
@@ -143,7 +147,8 @@ public partial class MainWindow : Window
     {
         var shown = List.Items.Count;
         StatusLeft.Text = !ListPage.IsVisible && IsLoaded ? "" : (shown == Lib.Count ? Library.Many(shown) : $"Showing {shown:N0} of {Lib.Count:N0}")
-            + (_folder is not null ? $"     Folder: {_folder}" : "") + (_tag is not null ? $"     Tag: {_tag}" : "");
+            + (_folder is not null ? $"     Folder: {_folder}" : "") + (_tag is not null ? $"     Tag: {_tag}" : "") + (_days is not null ? $"     Added: {Dates.First(d => d.Days == _days).Name}" : "");
+        HideButton.Show(Lib.HasOpenPrivate);
         StatusRight.Text = _backupProblem is not null ? "Backup failed: " + _backupProblem : _s.LastBackup is { } t ? "Last backup: " + When(t) : "No backup yet";
         StatusRight.Foreground = _backupProblem is not null ? Ui.Solid("#FFB0B0") : (Brush)FindResource("Mute");
     }
@@ -154,9 +159,82 @@ public partial class MainWindow : Window
 
     private void List_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        var w = Math.Max(300, List.ActualWidth - 36 - 72 - 26);
-        ColTitle.Width = w * .335; ColUrl.Width = w * .27; ColTags.Width = w * .24; ColFolder.Width = w * .155;
+        const double added = 112, url = 60;
+        var w = Math.Max(300, List.ActualWidth - 36 - 72 - 26 - added);
+        (ColTags.Width, ColFolder.Width, ColAdded.Width) = (w * .24, w * .15, added);
+        var both = w - ColTags.Width - ColFolder.Width; // the name and URL columns share what is left
+        ColTitle.Width = Math.Clamp(_s.Settings.NameWidth ?? both * .57, 90, both - url);
+        ColUrl.Width = both - ColTitle.Width;
     }
+
+    // ---- name column width ----
+
+    private double? _dragging;
+
+    private void SetName(double? width, bool save)
+    {
+        var both = ColTitle.Width + ColUrl.Width;
+        ColTitle.Width = Math.Clamp(width ?? both * .57, 90, both - 60);
+        ColUrl.Width = both - ColTitle.Width;
+        if (save) _s.Change(_s.Settings with { NameWidth = width is null ? null : ColTitle.Width });
+    }
+
+    private void Name_Drag(object sender, System.Windows.Controls.Primitives.DragDeltaEventArgs e) { e.Handled = true; _dragging = (_dragging ?? ColTitle.Width) + e.HorizontalChange; SetName(_dragging, false); _dragging = ColTitle.Width; }
+    private void Name_Dragged(object sender, System.Windows.Controls.Primitives.DragCompletedEventArgs e) { e.Handled = true; if (_dragging is { } w) SetName(w, true); _dragging = null; }
+    private void Name_Reset(object sender, MouseButtonEventArgs e) { e.Handled = true; SetName(null, true); }
+    private void Name_Key(object sender, KeyEventArgs e) { if (e.Key is Key.Left or Key.Right) { e.Handled = true; SetName(ColTitle.Width + (e.Key == Key.Left ? -16 : 16), true); } }
+
+    // ---- date filter ----
+
+    private void DateFilter_Click(object sender, RoutedEventArgs e)
+    {
+        e.Handled = true;
+        var menu = new ContextMenu { PlacementTarget = DateFilter, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+        foreach (var (days, name) in Dates)
+        {
+            var i = new MenuItem { Header = name, IsCheckable = true, IsChecked = days == _days };
+            i.Click += (_, _) => { if (days is not null) (_sort, _descending) = (SortBy.Added, true); SetDays(days); };
+            menu.Items.Add(i);
+        }
+        menu.IsOpen = true;
+    }
+
+    private void AnyDate_Click(object sender, RoutedEventArgs e) => SetDays(null);
+    private void SetDays(int? days) { _days = days; List.UnselectAll(); RefreshList(); }
+
+    // ---- private folders ----
+
+    private void MakePrivate(SideItem i)
+    {
+        var d = new PrivateDialog(i.Name, i.Count) { Owner = this };
+        if (d.ShowDialog() != true) return;
+        Lib.MakePrivate(i.Name, d.Password);
+        AfterHiding($"\"{i.Name}\" is hidden. Press {PrivateKeys} to see it again.", 7);
+    }
+
+    /// <summary>Hides private folders that are showing, or asks for the password when none are.</summary>
+    public void TogglePrivate()
+    {
+        if (Lib.HasOpenPrivate) { HidePrivate(); return; }
+        IReadOnlyList<string> shown = [];
+        var d = new UnlockDialog(p => (shown = Lib.ShowPrivate(p)).Count > 0) { Owner = this };
+        if (d.ShowDialog() != true) return;
+        SearchBox.Clear();
+        _days = null;
+        HideToast();
+        Go(shown[0]);
+    }
+
+    public void HidePrivate(bool quiet = false)
+    {
+        if (!Lib.HasOpenPrivate) return;
+        Lib.HidePrivate();
+        AfterHiding(quiet ? null : "Private folders hidden", 3);
+    }
+
+    // screens that were open may still list the folder, so go back to the bookmarks
+    private void AfterHiding(string? text, int seconds) { HideToast(); ShowPage(null); if (text is not null) Say(text, seconds: seconds); }
+    private void HidePrivate_Click(object sender, RoutedEventArgs e) => HidePrivate();
 
     // ---- selection ----
 
@@ -198,7 +276,7 @@ public partial class MainWindow : Window
         Refresh();
     }
 
-    public void ShowAll() { SearchBox.Clear(); Go(); }
+    public void ShowAll() { SearchBox.Clear(); _days = null; Go(); }
     private void All_Click(object sender, RoutedEventArgs e) => ShowAll();
     private void Nav_Click(object sender, RoutedEventArgs e) =>
         ShowPage(sender == NavImport ? new ImportPage(_s, this) : sender == NavExport ? new ExportPage(_s, this) : new SettingsPage(_s, this));
@@ -213,7 +291,7 @@ public partial class MainWindow : Window
     {
         if (e.OriginalSource is not GridViewColumnHeader { Tag: string t }) return;
         var by = Enum.Parse<SortBy>(t);
-        (_descending, _sort) = (by == _sort && !_descending, by);
+        (_descending, _sort) = (by == _sort ? !_descending : by == SortBy.Added, by); // newest first
         RefreshList();
     }
 
@@ -232,10 +310,25 @@ public partial class MainWindow : Window
         var folder = i.Kind == "folder";
         var rename = new MenuItem { Header = "Rename" };
         rename.Click += (_, _) => Rename(i);
-        var delete = new MenuItem { Header = folder ? "Delete folder" : "Remove tag", IsEnabled = !folder || Lib.Folders.Count > 1 };
+        var delete = new MenuItem { Header = folder ? "Delete folder" : "Remove tag", IsEnabled = !folder || Lib.CanLose(i.Name) };
         delete.Click += (_, _) => { if (folder) DeleteFolder(i); else { Lib.RemoveTag(i.Name); Did(); } };
         var menu = new ContextMenu { PlacementTarget = at, Placement = mouse ? System.Windows.Controls.Primitives.PlacementMode.MousePoint : System.Windows.Controls.Primitives.PlacementMode.Bottom };
         menu.Items.Add(rename);
+        if (folder && i.Private)
+        {
+            var hide = new MenuItem { Header = "Hide now" };
+            hide.Click += (_, _) => HidePrivate();
+            var stop = new MenuItem { Header = "Stop hiding" };
+            stop.Click += (_, _) => { Lib.StopHiding(i.Name); Did(); };
+            menu.Items.Add(hide);
+            menu.Items.Add(stop);
+        }
+        else if (folder)
+        {
+            var make = new MenuItem { Header = "Make private", IsEnabled = Lib.CanLose(i.Name) };
+            make.Click += (_, _) => MakePrivate(i);
+            menu.Items.Add(make);
+        }
         menu.Items.Add(delete);
         menu.IsOpen = true;
     }
@@ -262,7 +355,7 @@ public partial class MainWindow : Window
 
     private void DeleteFolder(SideItem i)
     {
-        if (i.Count == 0) Lib.DeleteFolder(i.Name, Lib.Folders.First(f => f != i.Name));
+        if (i.Count == 0) Lib.DeleteFolder(i.Name, null);
         else
         {
             var d = new DeleteFolderDialog(i.Name, i.Count, Lib.Folders.Where(f => f != i.Name)) { Owner = this };
@@ -345,13 +438,13 @@ public partial class MainWindow : Window
     /// <summary>Tells what the last change did, with a way back.</summary>
     public void Did() => Say(Lib.UndoText ?? "", true);
 
-    public void Say(string text, bool undo = false, long select = 0)
+    public void Say(string text, bool undo = false, long select = 0, int seconds = 3)
     {
         ToastText.Text = text;
         UndoButton.Show(undo && Lib.CanUndo);
         Toast.Show(true);
         _toastTimer.Stop();
-        _toastTimer.Interval = TimeSpan.FromSeconds(undo ? 8 : 3);
+        _toastTimer.Interval = TimeSpan.FromSeconds(undo ? 8 : seconds);
         _toastTimer.Start();
         if (select != 0 && List.Items.Cast<Row>().FirstOrDefault(r => r.Id == select) is { } row) { List.SelectedItems.Clear(); List.SelectedItem = row; List.ScrollIntoView(row); }
     }
@@ -369,6 +462,7 @@ public partial class MainWindow : Window
         var inList = ListPage.IsVisible && !typing;
         e.Handled = true;
         if (ctrl && e.Key == Key.F) { if (!ListPage.IsVisible) Go(); List.UnselectAll(); SearchBox.Focus(); SearchBox.SelectAll(); }
+        else if (Keyboard.Modifiers == (ModifierKeys.Control | ModifierKeys.Shift) && e.Key == Key.L) TogglePrivate();
         else if (ctrl && e.Key == Key.N) Edit(null);
         else if (ctrl && e.Key == Key.Z && !typing) Undo_Click(this, e);
         else if (ctrl && e.Key == Key.A && inList) List.SelectAll();

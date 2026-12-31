@@ -98,6 +98,7 @@ public partial class App : Application
         if (_tray is null) { Quit(true); return false; }
         _session.AutoBackup(closing: true);
         _main.Hide();
+        _main.HidePrivate(quiet: true);
         if (!_toldAboutTray) { _toldAboutTray = true; _tray.ShowBalloonTip(4000, "Linked is still running", $"Press {_session.Settings.QuickAddKeys} to save a copied link. To quit, right-click this icon.", Forms.ToolTipIcon.None); }
         return true;
     }

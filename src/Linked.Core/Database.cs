@@ -8,7 +8,7 @@ namespace Linked.Core;
 /// <summary>The bookmarks file on disk (SQLite). Only what changed is written, in one transaction.</summary>
 public sealed class Database : IDisposable
 {
-    private const int SchemaVersion = 1;
+    private const int SchemaVersion = 2;
     private readonly SqliteConnection _con;
 
     public string Path { get; }
@@ -21,15 +21,16 @@ public sealed class Database : IDisposable
         try
         {
             // A single-file journal, because Documents is often synced by OneDrive and extra WAL files don't sync safely.
-            Run("PRAGMA journal_mode=TRUNCATE; PRAGMA synchronous=FULL; PRAGMA busy_timeout=4000;");
+            Run("PRAGMA journal_mode=TRUNCATE; PRAGMA synchronous=FULL; PRAGMA busy_timeout=4000; PRAGMA secure_delete=ON;");
             var v = Version(_con);
             if (v > SchemaVersion) throw new InvalidDataException("This bookmarks file was made by a newer version of Linked.");
-            if (v == 0)
+            if (v < SchemaVersion)
                 Run($"""
                     BEGIN;
                     CREATE TABLE IF NOT EXISTS folders(name TEXT PRIMARY KEY, position INTEGER NOT NULL);
                     CREATE TABLE IF NOT EXISTS bookmarks(id INTEGER PRIMARY KEY, title TEXT NOT NULL, url TEXT NOT NULL, folder TEXT NOT NULL,
                         tags TEXT NOT NULL, notes TEXT NOT NULL, added TEXT NOT NULL, needs_title INTEGER NOT NULL);
+                    CREATE TABLE IF NOT EXISTS hidden(id TEXT PRIMARY KEY, salt BLOB NOT NULL, data BLOB NOT NULL);
                     PRAGMA user_version={SchemaVersion};
                     COMMIT;
                     """);
@@ -50,27 +51,79 @@ public sealed class Database : IDisposable
     public void Save(LibraryState from, LibraryState to)
     {
         using var tx = _con.BeginTransaction();
-        if (!ReferenceEquals(from.Folders, to.Folders))
+        var (wasPrivate, isPrivate) = (Names(from), Names(to));
+        SavePrivate(from, to, tx);
+        if (!ReferenceEquals(from.Folders, to.Folders) || !ReferenceEquals(from.Open, to.Open))
         {
             using var clear = Command("DELETE FROM folders", tx);
             clear.ExecuteNonQuery();
             using var add = Command("INSERT INTO folders VALUES($n,$p)", tx, "$n", "$p");
-            for (var i = 0; i < to.Folders.Count; i++) { Set(add, to.Folders[i], i); add.ExecuteNonQuery(); }
+            for (var i = 0; i < to.Folders.Count; i++) if (!isPrivate.Contains(to.Folders[i])) { Set(add, to.Folders[i], i); add.ExecuteNonQuery(); }
         }
-        if (!ReferenceEquals(from.Bookmarks, to.Bookmarks))
+        if (!ReferenceEquals(from.Bookmarks, to.Bookmarks) || !ReferenceEquals(from.Open, to.Open))
         {
             using var del = Command("DELETE FROM bookmarks WHERE id=$i", tx, "$i");
-            foreach (var id in from.Bookmarks.Keys)
-                if (!to.Bookmarks.ContainsKey(id)) { Set(del, id); del.ExecuteNonQuery(); }
+            foreach (var (id, old) in from.Bookmarks)
+                if (!wasPrivate.Contains(old.Folder) && !(to.Bookmarks.TryGetValue(id, out var now) && !isPrivate.Contains(now.Folder))) { Set(del, id); del.ExecuteNonQuery(); }
             using var put = Command("INSERT OR REPLACE INTO bookmarks VALUES($i,$t,$u,$f,$g,$n,$a,$x)", tx, "$i", "$t", "$u", "$f", "$g", "$n", "$a", "$x");
             foreach (var (id, b) in to.Bookmarks)
             {
-                if (from.Bookmarks.TryGetValue(id, out var old) && ReferenceEquals(old, b)) continue;
+                if (isPrivate.Contains(b.Folder) || (from.Bookmarks.TryGetValue(id, out var old) && ReferenceEquals(old, b) && !wasPrivate.Contains(old.Folder))) continue;
                 Set(put, id, b.Title, b.Url, b.Folder, JsonSerializer.Serialize(b.Tags), b.Notes, b.Added.ToString("O", CultureInfo.InvariantCulture), b.NeedsTitle ? 1 : 0);
                 put.ExecuteNonQuery();
             }
         }
         tx.Commit();
+    }
+
+    /// <summary>Private folders are only ever written locked. One that is no longer private, or was deleted, loses its locked copy.</summary>
+    private void SavePrivate(LibraryState from, LibraryState to, SqliteTransaction tx)
+    {
+        foreach (var p in from.Open.Where(p => to.Open.All(x => x.Id != p.Id)))
+        {
+            using var del = Command("DELETE FROM hidden WHERE id=$i", tx, "$i");
+            Set(del, p.Id);
+            del.ExecuteNonQuery();
+        }
+        foreach (var p in to.Open)
+        {
+            var items = Inside(to, p);
+            if (from.Open.FirstOrDefault(x => x.Id == p.Id) is { } before && ReferenceEquals(before, p) && items.SequenceEqual(Inside(from, before), ReferenceEqualityComparer.Instance)) continue;
+            Put(Vault.Close(p, items), tx, "INSERT OR REPLACE");
+        }
+    }
+
+    private static List<Bookmark> Inside(LibraryState s, PrivateFolder p) => [.. s.Bookmarks.Values.Where(b => b.Folder == p.Name).OrderBy(b => b.Id)];
+    private static HashSet<string> Names(LibraryState s) => [.. s.Open.Select(p => p.Name)];
+
+    private void Put(HiddenFolder h, SqliteTransaction? tx, string how)
+    {
+        using var put = Command(how + " INTO hidden VALUES($i,$s,$d)", tx, "$i", "$s", "$d");
+        Set(put, h.Id, h.Salt, h.Data);
+        put.ExecuteNonQuery();
+    }
+
+    public IReadOnlyList<HiddenFolder> Hidden() => ReadHidden(_con);
+
+    /// <summary>Private folders in another bookmarks file, such as a backup.</summary>
+    public static IReadOnlyList<HiddenFolder> HiddenIn(string path)
+    {
+        using var con = Open(path, SqliteOpenMode.ReadOnly);
+        return ReadHidden(con);
+    }
+
+    /// <summary>Adds private folders from a backup. Ones that are here already stay as they are.</summary>
+    public void KeepHidden(IEnumerable<HiddenFolder> items) { foreach (var h in items) Put(h, null, "INSERT OR IGNORE"); }
+
+    private static List<HiddenFolder> ReadHidden(SqliteConnection con)
+    {
+        List<HiddenFolder> list = [];
+        if (Version(con) < 2) return list;
+        using var c = con.CreateCommand();
+        c.CommandText = "SELECT id,salt,data FROM hidden ORDER BY id";
+        using var r = c.ExecuteReader();
+        while (r.Read()) list.Add(new(r.GetString(0), (byte[])r[1], (byte[])r[2]));
+        return list;
     }
 
     /// <summary>Writes a clean copy to a new file, safe while the app is running.</summary>

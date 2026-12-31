@@ -20,5 +20,10 @@ public sealed record Bookmark
 /// <summary>Everything in the library at one moment.</summary>
 public sealed record LibraryState(ImmutableDictionary<long, Bookmark> Bookmarks, ImmutableList<string> Folders)
 {
+    /// <summary>Private folders that are showing. Hidden ones are not in here at all.</summary>
+    public ImmutableList<PrivateFolder> Open { get; init; } = [];
+
+    public bool IsPrivate(string folder) => Open.Any(p => p.Name == folder);
+
     public static LibraryState Empty { get; } = new(ImmutableDictionary<long, Bookmark>.Empty, []);
 }

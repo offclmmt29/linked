@@ -59,7 +59,10 @@ public sealed class Backups(Database db, Func<string> folder, string settingsPat
         return [.. list.OrderByDescending(b => b.When)];
     }
 
-    public static LibraryState Read(string path)
+    public static LibraryState Read(string path) => ReadAll(path).State;
+
+    /// <summary>Everything in a backup, with its private folders still locked.</summary>
+    public static (LibraryState State, IReadOnlyList<HiddenFolder> Hidden) ReadAll(string path)
     {
         var temp = Directory.CreateTempSubdirectory("linked").FullName;
         try
@@ -68,7 +71,7 @@ public sealed class Backups(Database db, Func<string> folder, string settingsPat
             var entry = zip.GetEntry("bookmarks.db") ?? throw new InvalidDataException("This file is not a Linked backup.");
             var copy = System.IO.Path.Combine(temp, "bookmarks.db");
             entry.ExtractToFile(copy);
-            return Database.ReadFile(copy);
+            return (Database.ReadFile(copy), Database.HiddenIn(copy));
         }
         finally { Directory.Delete(temp, true); }
     }

@@ -32,6 +32,8 @@ public sealed record Settings
     public BackupFrequency Frequency { get; init; }
     public int KeepBackups { get; init; } = 10;
     public DateTime? LastUpdateCheck { get; init; }
+    /// <summary>Width of the name column, or null to fit the window.</summary>
+    public double? NameWidth { get; init; }
     public double Width { get; init; } = 1100;
     public double Height { get; init; } = 700;
 

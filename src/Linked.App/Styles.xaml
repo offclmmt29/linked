@@ -138,6 +138,23 @@
     </Setter>
   </Style>
 
+  <Style TargetType="PasswordBox">
+    <Setter Property="Foreground" Value="White"/><Setter Property="CaretBrush" Value="White"/><Setter Property="Background" Value="#2D2D2D"/><Setter Property="BorderBrush" Value="#4A4A4A"/><Setter Property="Padding" Value="8,6"/>
+    <Setter Property="SelectionBrush" Value="{StaticResource Accent}"/><Setter Property="VerticalContentAlignment" Value="Center"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="PasswordBox">
+          <Grid>
+            <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" CornerRadius="5"/>
+            <Border x:Name="Under" BorderBrush="#8A8A8A" BorderThickness="0,0,0,1" CornerRadius="5"/>
+            <ScrollViewer x:Name="PART_ContentHost" VerticalAlignment="{TemplateBinding VerticalContentAlignment}" Focusable="False"/>
+          </Grid>
+          <ControlTemplate.Triggers><Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter TargetName="Under" Property="BorderBrush" Value="{StaticResource Accent}"/><Setter TargetName="Under" Property="BorderThickness" Value="0,0,0,2"/></Trigger></ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
   <Style x:Key="CardBox" TargetType="Border"><Setter Property="Background" Value="{StaticResource Card}"/><Setter Property="BorderBrush" Value="{StaticResource CardLine}"/><Setter Property="BorderThickness" Value="1"/><Setter Property="CornerRadius" Value="7"/><Setter Property="Padding" Value="16,13"/><Setter Property="Margin" Value="0,0,0,8"/></Style>
   <Style x:Key="GoodBox" TargetType="Border" BasedOn="{StaticResource CardBox}"><Setter Property="Background" Value="#1F3A24"/><Setter Property="BorderBrush" Value="#2F5A37"/></Style>
   <Style x:Key="BadBox" TargetType="Border" BasedOn="{StaticResource CardBox}"><Setter Property="Background" Value="#4A2020"/><Setter Property="BorderBrush" Value="#6A2E2E"/></Style>
